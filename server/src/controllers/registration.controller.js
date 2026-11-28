@@ -26,6 +26,20 @@ export const create = async (req, res, next) => {
     }
 
     const registration = await registrationService.createRegistration(req.user?.uid || null, req.body);
+
+    const io = req.app?.get?.('io');
+    if (io) {
+      try {
+        io.emit('notification_created', {
+          eventId: registration.eventId,
+          registrationId: registration.id,
+          type: 'registration_submitted',
+        });
+      } catch {
+        // ignore socket broadcast error
+      }
+    }
+
     res.status(201).json({
       success: true,
       message: 'Registration completed successfully',
@@ -63,6 +77,20 @@ export const approve = async (req, res, next) => {
       req.params.id,
       'approved'
     );
+
+    const io = req.app?.get?.('io');
+    if (io && updated?.userId) {
+      try {
+        io.to(`user_${updated.userId}`).emit('notification_created', {
+          eventId: updated.eventId,
+          registrationId: updated.id,
+          type: 'registration_approved',
+        });
+      } catch {
+        // ignore socket error
+      }
+    }
+
     res.status(200).json({
       success: true,
       message: 'Registration approved successfully',
@@ -85,6 +113,20 @@ export const reject = async (req, res, next) => {
       'rejected',
       req.body.rejectionReason || req.body.reason || null
     );
+
+    const io = req.app?.get?.('io');
+    if (io && updated?.userId) {
+      try {
+        io.to(`user_${updated.userId}`).emit('notification_created', {
+          eventId: updated.eventId,
+          registrationId: updated.id,
+          type: 'registration_rejected',
+        });
+      } catch {
+        // ignore socket error
+      }
+    }
+
     res.status(200).json({
       success: true,
       message: 'Registration rejected',

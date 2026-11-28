@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import registrationService from '../services/registrationService.js';
 import DigitalTicketModal from '../components/events/DigitalTicketModal.jsx';
+import DashboardNotificationBar from '../components/layout/DashboardNotificationBar.jsx';
 
 export default function MyEventsPage() {
   const { user } = useAuth();
@@ -266,6 +267,9 @@ export default function MyEventsPage() {
           </div>
         </div>
       </div>
+
+      {/* Live Participant Notification Bar */}
+      <DashboardNotificationBar user={user} />
 
       {/* Search & Filter Bar */}
       <div className="bg-white rounded-xl shadow-xs border border-[#E5E5E5] p-4 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">

@@ -67,6 +67,7 @@ export default function AdminEventReviewQueue({ onEventReviewed }) {
       setSuccessMsg(`"${event.title || event.eventName}" has been Approved and published to the calendar!`);
       setTimeout(() => setSuccessMsg(null), 4000);
       setPendingEvents((prev) => prev.filter((e) => e.id !== event.id));
+      window.dispatchEvent(new Event('baust:notifications-updated'));
       if (onEventReviewed) onEventReviewed(event.id, 'approved');
     } catch (err) {
       setError(err.response?.data?.error?.message || err.message || 'Failed to approve event');
@@ -94,6 +95,7 @@ export default function AdminEventReviewQueue({ onEventReviewed }) {
       setSuccessMsg(`"${decliningEvent.title || decliningEvent.eventName}" has been Declined with feedback sent to the organizer.`);
       setTimeout(() => setSuccessMsg(null), 4000);
       setPendingEvents((prev) => prev.filter((e) => e.id !== decliningEvent.id));
+      window.dispatchEvent(new Event('baust:notifications-updated'));
       if (onEventReviewed) onEventReviewed(decliningEvent.id, 'declined');
       setDecliningEvent(null);
       setDeclineReason('');

@@ -65,6 +65,7 @@ export default function OrganizerRegistrationQueue({
     try {
       await registrationService.approveRegistration(reg.id);
       setProcessedIds((prev) => new Set(prev).add(reg.id));
+      window.dispatchEvent(new Event('baust:notifications-updated'));
       if (onNotify) {
         onNotify(
           `Approved registration for ${reg.studentName || reg.participantName || 'student'}.`,
@@ -96,6 +97,7 @@ export default function OrganizerRegistrationQueue({
       const trimmedReason = rejectReason.trim() || null;
       await registrationService.rejectRegistration(rejectingReg.id, trimmedReason);
       setProcessedIds((prev) => new Set(prev).add(rejectingReg.id));
+      window.dispatchEvent(new Event('baust:notifications-updated'));
       if (onNotify) {
         onNotify(
           `Rejected registration for ${rejectingReg.studentName || rejectingReg.participantName || 'student'}.`,

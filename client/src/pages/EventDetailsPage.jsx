@@ -220,6 +220,7 @@ export default function EventDetailsPage() {
 
       const response = await registrationService.createRegistration(payload);
       const createdReg = response?.data || response;
+      window.dispatchEvent(new Event('baust:notifications-updated'));
 
       setIsModalOpen(false);
       setFormData(initialFormState);
@@ -929,6 +930,7 @@ export default function EventDetailsPage() {
               fetchEvent();
               fetchUserRegistration();
               handleOpenTicket(result.registration);
+              window.dispatchEvent(new Event('baust:notifications-updated'));
             }
           }}
         />

@@ -16,6 +16,17 @@ export class NotificationRepository extends BaseRepository {
   }
 
   /**
+   * Resolve timestamp to epoch milliseconds safely across Date, ISO strings, and Firestore Timestamps.
+   */
+  _toMillis(createdAt) {
+    if (!createdAt) return 0;
+    if (typeof createdAt?.toDate === 'function') return createdAt.toDate().getTime();
+    if (createdAt._seconds) return createdAt._seconds * 1000;
+    const ms = new Date(createdAt).getTime();
+    return Number.isNaN(ms) ? 0 : ms;
+  }
+
+  /**
    * Find notifications for any authenticated user (admin, organizer, or participant).
    * @param {{ uid: string, role: string, unreadOnly?: boolean }} options
    */
@@ -35,7 +46,7 @@ export class NotificationRepository extends BaseRepository {
         isRead: this._isReadForUser(n, uid, role),
       }))
       .filter((n) => !unreadOnly || !n.isRead)
-      .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
+      .sort((a, b) => this._toMillis(b.createdAt) - this._toMillis(a.createdAt))
       .slice(0, 50);
   }
 

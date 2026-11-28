@@ -63,7 +63,12 @@ export default function NotificationBell() {
     fetchNotifications();
 
     const handleSync = () => fetchNotifications();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') fetchNotifications();
+    };
     window.addEventListener('baust:notifications-updated', handleSync);
+    window.addEventListener('focus', handleSync);
+    document.addEventListener('visibilitychange', handleVisibility);
 
     let socket = null;
     let isMounted = true;
@@ -108,6 +113,8 @@ export default function NotificationBell() {
       isMounted = false;
       clearInterval(interval);
       window.removeEventListener('baust:notifications-updated', handleSync);
+      window.removeEventListener('focus', handleSync);
+      document.removeEventListener('visibilitychange', handleVisibility);
       if (socket) socket.disconnect();
     };
   }, [user, role, fetchNotifications]);
