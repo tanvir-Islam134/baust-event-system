@@ -43,7 +43,8 @@ export default function Sidebar({
         !location.search.includes('tab=budget') &&
         !location.search.includes('tab=gate-scanner') &&
         !location.search.includes('tab=analytics') &&
-        !location.search.includes('tab=activity-log')));
+        !location.search.includes('tab=activity-log') &&
+        !location.search.includes('tab=venues')));
 
   const linkBaseClasses =
     'flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-all';
@@ -222,6 +223,19 @@ export default function Sidebar({
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z" />
               </svg>
               <span className="truncate">Analytics</span>
+            </Link>
+
+            <Link
+              to="/dashboard?tab=venues"
+              className={`${linkBaseClasses} ${isTabActive('venues') ? activeClasses : inactiveClasses}`}
+              onClick={() => {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            >
+              <svg className="w-5 h-5 opacity-80 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+              </svg>
+              <span className="truncate">Room Capacities</span>
             </Link>
 
             <Link

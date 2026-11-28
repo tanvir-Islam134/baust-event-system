@@ -223,7 +223,10 @@ export default function EventsPage() {
                     <div className="flex flex-wrap gap-4 text-xs text-slate-500 pt-1">
                       <span>📅 {event.date} ({event.time || event.startTime})</span>
                       <span>📍 {event.venue}</span>
-                      <span>👥 Capacity: {event.capacity} seats</span>
+                      <span>
+                        👥 Capacity: {event.effectiveCapacity || event.capacity} seats
+                        {event.venueMaxCapacity ? ` (Room Max: ${event.venueMaxCapacity})` : ''}
+                      </span>
                       <span>
                         💵 Fee:{' '}
                         {Number(event.ticketPrice || event.fee) === 0

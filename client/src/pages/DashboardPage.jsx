@@ -15,6 +15,7 @@ import StudentEventFeed from '../components/events/StudentEventFeed.jsx';
 import AdminEventReviewQueue from '../components/admin/AdminEventReviewQueue.jsx';
 import AdminAnalyticsDashboard from '../components/admin/AdminAnalyticsDashboard.jsx';
 import AdminActivityLog from '../components/admin/AdminActivityLog.jsx';
+import AdminVenueCapacityManager from '../components/admin/AdminVenueCapacityManager.jsx';
 import DigitalTicketModal from '../components/events/DigitalTicketModal.jsx';
 import DashboardNotificationBar from '../components/layout/DashboardNotificationBar.jsx';
 import { isEventConcluded } from '../utils/dateUtils.js';
@@ -653,6 +654,40 @@ export default function DashboardPage({ defaultTab = null }) {
         </div>
       )}
 
+      {/* 4F. ADMIN VIEW: ROOM & VENUE SEATING CAPACITIES */}
+      {isAdmin && activeTab === 'venues' && (
+        <div className="space-y-4 animate-in fade-in">
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-white px-5 py-3.5 rounded-2xl border border-[#E5E5E5] shadow-xs">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => handleTabChange('overview')}
+                className="px-3 py-1.5 bg-[#E5E5E5]/60 hover:bg-[#E5E5E5] text-[#14213D] rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+              >
+                <span>&larr;</span>
+                <span>Back to Dashboard</span>
+              </button>
+              <div className="hidden sm:flex items-center gap-1.5 text-xs text-slate-500">
+                <button
+                  type="button"
+                  onClick={() => handleTabChange('overview')}
+                  className="hover:text-[#14213D] transition cursor-pointer"
+                >
+                  Dashboard
+                </button>
+                <span>/</span>
+                <span className="text-[#14213D] font-bold">Room &amp; Venue Capacities</span>
+              </div>
+            </div>
+            <span className="text-xs font-semibold text-slate-500 bg-slate-100 px-3 py-1 rounded-full">
+              Seating Limit Controls
+            </span>
+          </div>
+
+          <AdminVenueCapacityManager />
+        </div>
+      )}
+
       {/* 5. DEFAULT VIEW: CLEAN DASHBOARD OVERVIEW (Rendered when on /dashboard with no tab) */}
       {(!canManageEvents || activeTab === 'overview') && (
         <div className="space-y-6 animate-in fade-in">
@@ -735,6 +770,14 @@ export default function DashboardPage({ defaultTab = null }) {
                     >
                       <span>📊</span>
                       <span>University Analytics</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleTabChange('venues')}
+                      className="px-4 py-2 bg-[#14213D]/80 hover:bg-[#14213D] backdrop-blur-md text-[#FCA311] font-bold rounded-lg text-sm transition border border-[#FCA311]/40 flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <span>🪑</span>
+                      <span>Room Capacities</span>
                     </button>
                     <button
                       type="button"

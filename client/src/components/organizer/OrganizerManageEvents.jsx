@@ -4,6 +4,7 @@ import { useAuth } from '../../contexts/AuthContext.jsx';
 import eventService from '../../services/eventService.js';
 import LiveQRScannerModal from '../events/LiveQRScannerModal.jsx';
 import EventPaymentConfigModal from '../events/EventPaymentConfigModal.jsx';
+import EventVenueCapacityModal from '../events/EventVenueCapacityModal.jsx';
 import { getAllowedPaymentOptionDetails } from '../../utils/paymentOptions.js';
 
 export default function OrganizerManageEvents({
@@ -21,6 +22,7 @@ export default function OrganizerManageEvents({
   const [declineReason, setDeclineReason] = useState('');
   const [scanningEvent, setScanningEvent] = useState(null);
   const [editingPaymentEvent, setEditingPaymentEvent] = useState(null);
+  const [editingVenueEvent, setEditingVenueEvent] = useState(null);
 
   const handleApprove = async (eventId) => {
     try {
@@ -375,7 +377,18 @@ export default function OrganizerManageEvents({
                       <div className="flex items-center gap-2 truncate">
                         <span className="text-slate-400 flex-shrink-0">📍</span>
                         <span className="truncate">{event.venue || 'TBA'}</span>
+                        {event.venueMaxCapacity && (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-100 text-[#14213D] font-bold text-[10px] border border-slate-200 flex-shrink-0">
+                            Room Max: {event.venueMaxCapacity}
+                          </span>
+                        )}
                       </div>
+                      {(event.venueCapacityExceeded ||
+                        (event.venueMaxCapacity && Number(event.capacity) > Number(event.venueMaxCapacity))) && (
+                        <div className="p-2 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-900">
+                          ⚠️ Event limit ({event.capacity}) exceeds room capacity ({event.venueMaxCapacity}). Registrations cap at {event.venueMaxCapacity}.
+                        </div>
+                      )}
                       {ticketPrice > 0 && (
                         <div className="flex flex-wrap items-center gap-1.5 pt-1">
                           {getAllowedPaymentOptionDetails(event).map((opt) => (
@@ -460,14 +473,24 @@ export default function OrganizerManageEvents({
                         )}
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => setEditingPaymentEvent(event)}
-                        className="w-full px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-[#14213D] border border-amber-200 rounded-lg text-[11px] font-bold transition flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <span>💳</span>
-                        <span>Configure Payment Options</span>
-                      </button>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setEditingVenueEvent(event)}
+                          className="w-full px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-[#14213D] border border-slate-200 rounded-lg text-[11px] font-bold transition flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <span>🪑</span>
+                          <span>Room &amp; Limit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingPaymentEvent(event)}
+                          className="w-full px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-[#14213D] border border-amber-200 rounded-lg text-[11px] font-bold transition flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <span>💳</span>
+                          <span>Payments</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -531,6 +554,18 @@ export default function OrganizerManageEvents({
           event={editingPaymentEvent}
           isAdmin={isAdmin}
           onClose={() => setEditingPaymentEvent(null)}
+          onSaved={() => {
+            if (onRefresh) onRefresh();
+          }}
+        />
+      )}
+
+      {/* Room & Capacity Configuration Modal */}
+      {editingVenueEvent && (
+        <EventVenueCapacityModal
+          event={editingVenueEvent}
+          isAdmin={isAdmin}
+          onClose={() => setEditingVenueEvent(null)}
           onSaved={() => {
             if (onRefresh) onRefresh();
           }}

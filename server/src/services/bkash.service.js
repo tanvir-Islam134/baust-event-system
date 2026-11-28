@@ -73,10 +73,20 @@ export const createPaymentSession = async (authUserId, inputData) => {
     throw new AppError('Registration is closed for past events.', 400);
   }
 
-  // Validate capacity
+  // Validate capacity (capping against live room/venue maxCapacity when linked)
+  let venueMaxCap = eventData.venueMaxCapacity ? Number(eventData.venueMaxCapacity) : null;
+  if (eventData.venueId) {
+    const venueDoc = await db.collection('venues').doc(eventData.venueId).get();
+    if (venueDoc.exists && venueDoc.data()?.maxCapacity) {
+      venueMaxCap = Number(venueDoc.data().maxCapacity);
+    }
+  }
+  const configuredCap = Number(eventData.capacity) || venueMaxCap || 100;
+  const effectiveCap =
+    venueMaxCap && venueMaxCap > 0 ? Math.min(configuredCap, venueMaxCap) : configuredCap;
   const currentCount = eventData.registeredCount || 0;
-  if (currentCount >= eventData.capacity) {
-    throw new AppError(`Event capacity of ${eventData.capacity} has been reached.`, 400);
+  if (currentCount >= effectiveCap) {
+    throw new AppError(`Event/venue seating capacity of ${effectiveCap} has been reached.`, 400);
   }
 
   // Check for duplicate registration
@@ -205,10 +215,21 @@ export const executePayment = async (authUserId, { paymentID, payerPhone, otp, p
     }
     const eventData = eventDoc.data();
 
-    // Check capacity
+    let venueMaxCap = eventData.venueMaxCapacity ? Number(eventData.venueMaxCapacity) : null;
+    if (eventData.venueId) {
+      const venueDoc = await transaction.get(db.collection('venues').doc(eventData.venueId));
+      if (venueDoc.exists && venueDoc.data()?.maxCapacity) {
+        venueMaxCap = Number(venueDoc.data().maxCapacity);
+      }
+    }
+
+    // Check event + venue seating capacity
+    const configuredCap = Number(eventData.capacity) || venueMaxCap || 100;
+    const effectiveCap =
+      venueMaxCap && venueMaxCap > 0 ? Math.min(configuredCap, venueMaxCap) : configuredCap;
     const currentCount = eventData.registeredCount || 0;
-    if (currentCount >= eventData.capacity) {
-      throw new AppError('Event capacity has been reached.', 400);
+    if (currentCount >= effectiveCap) {
+      throw new AppError(`Event/venue seating capacity of ${effectiveCap} has been reached.`, 400);
     }
 
     // Build confirmed registration payload

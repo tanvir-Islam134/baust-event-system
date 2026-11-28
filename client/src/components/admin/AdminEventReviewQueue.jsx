@@ -222,6 +222,16 @@ export default function AdminEventReviewQueue({ onEventReviewed }) {
                     <span className="flex items-center gap-1">
                       <span>👥</span>
                       <span>Capacity: {event.capacity || 100} seats</span>
+                      {event.venueMaxCapacity && (
+                        <span className="ml-1 px-1.5 py-0.5 rounded bg-slate-100 text-[#14213D] border border-slate-200 text-[10px] font-bold">
+                          Room Max: {event.venueMaxCapacity}
+                        </span>
+                      )}
+                      {event.venueCapacityExceeded && (
+                        <span className="ml-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-bold">
+                          ⚠️ Exceeds Room Limit
+                        </span>
+                      )}
                     </span>
                     <span className="flex items-center gap-1">
                       <span>💵</span>

@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import eventService from '../../services/eventService.js';
+import venueService from '../../services/venueService.js';
 import { BAUST_CLUBS } from '../ClubOrganizersDirectory.jsx';
 import { DEFAULT_PAYMENT_METHODS } from '../../utils/paymentOptions.js';
 import PaymentMethodsConfigFields from '../events/PaymentMethodsConfigFields.jsx';
@@ -29,6 +30,7 @@ export default function OrganizerCreateEvent({ onEventCreated, onCancel }) {
     time: '10:00 AM',
     endTime: '12:00 PM',
     venue: '',
+    venueId: '',
     ticketPrice: 0,
     capacity: 100,
     paymentMethods: [...DEFAULT_PAYMENT_METHODS],
@@ -40,10 +42,85 @@ export default function OrganizerCreateEvent({ onEventCreated, onCancel }) {
   };
 
   const [formData, setFormData] = useState(initialFormState);
+  const [venues, setVenues] = useState([]);
+  const [loadingVenues, setLoadingVenues] = useState(true);
+  const [venueFetchError, setVenueFetchError] = useState(false);
+  const [useCustomVenue, setUseCustomVenue] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
   const [generalError, setGeneralError] = useState(null);
   const [previewError, setPreviewError] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    setLoadingVenues(true);
+    setVenueFetchError(false);
+    venueService
+      .getVenues()
+      .then((list) => {
+        if (!mounted) return;
+        const rows = Array.isArray(list) ? list : [];
+        setVenues(rows);
+        if (rows.length === 0) {
+          setUseCustomVenue(true);
+        }
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setVenueFetchError(true);
+        setUseCustomVenue(true);
+      })
+      .finally(() => {
+        if (mounted) setLoadingVenues(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const selectedVenue = useMemo(() => {
+    if (!formData.venueId) return null;
+    return venues.find((v) => v.id === formData.venueId) || null;
+  }, [venues, formData.venueId]);
+
+  const handleVenueSelect = (e) => {
+    const id = e.target.value;
+    if (id === '__custom__') {
+      setUseCustomVenue(true);
+      setFormData((prev) => ({ ...prev, venueId: '', venue: '' }));
+      return;
+    }
+
+    setUseCustomVenue(false);
+    const matched = venues.find((v) => v.id === id) || null;
+    setFormData((prev) => {
+      if (!matched) {
+        return { ...prev, venueId: '', venue: '' };
+      }
+      const prevVenue = venues.find((v) => v.id === prev.venueId);
+      const roomMax = Number(matched.maxCapacity);
+      const currentCap = Number(prev.capacity);
+      const shouldResetToRoomMax =
+        !prev.venueId ||
+        prev.capacity === '' ||
+        currentCap > roomMax ||
+        (prevVenue && currentCap === Number(prevVenue.maxCapacity));
+
+      return {
+        ...prev,
+        venueId: matched.id,
+        venue: matched.name,
+        capacity: shouldResetToRoomMax ? roomMax : currentCap,
+      };
+    });
+
+    if (fieldErrors.venue || fieldErrors.capacity) {
+      setFieldErrors((prev) => ({ ...prev, venue: null, capacity: null }));
+    }
+    if (generalError) {
+      setGeneralError(null);
+    }
+  };
 
   const handleInputChange = (e) => {
     const { name, value, type, checked } = e.target;
@@ -133,6 +210,12 @@ export default function OrganizerCreateEvent({ onEventCreated, onCancel }) {
     }
     if (formData.capacity !== '' && formData.capacity < 1) {
       errors.capacity = 'Capacity must be at least 1';
+    } else if (
+      selectedVenue &&
+      formData.capacity !== '' &&
+      Number(formData.capacity) > Number(selectedVenue.maxCapacity)
+    ) {
+      errors.capacity = `Capacity (${formData.capacity}) exceeds "${selectedVenue.name}" maximum limit of ${selectedVenue.maxCapacity} seats.`;
     }
     return errors;
   };
@@ -181,7 +264,9 @@ export default function OrganizerCreateEvent({ onEventCreated, onCancel }) {
         time: formData.time.trim(),
         startTime: formData.time.trim(),
         endTime: formData.endTime ? formData.endTime.trim() : '',
-        venue: formData.venue.trim(),
+        venue: selectedVenue?.name || formData.venue.trim(),
+        venueId: selectedVenue?.id || null,
+        venueMaxCapacity: selectedVenue ? Number(selectedVenue.maxCapacity) : null,
         ticketPrice: numericPrice,
         fee: numericPrice,
         paymentMethods: selectedMethods,
@@ -191,7 +276,7 @@ export default function OrganizerCreateEvent({ onEventCreated, onCancel }) {
           formData.bkashNumber.trim()
             ? formData.bkashNumber.trim()
             : null,
-        capacity: Number(formData.capacity) || 100,
+        capacity: Number(formData.capacity) || (selectedVenue ? Number(selectedVenue.maxCapacity) : 100),
         items: formData.items,
         clubName: clubName,
         clubAffiliation: clubName,
@@ -568,43 +653,154 @@ export default function OrganizerCreateEvent({ onEventCreated, onCancel }) {
             {/* Venue & Capacity */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="sm:col-span-2">
-                <label htmlFor="venue" className="block text-xs font-semibold text-slate-700 mb-1">
-                  Venue Location <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  id="venue"
-                  name="venue"
-                  type="text"
-                  value={formData.venue}
-                  onChange={handleInputChange}
-                  placeholder="e.g. Central Auditorium, BAUST / Academic Building 2, Room 304"
-                  className={`w-full px-3.5 py-2.5 rounded-lg border text-xs sm:text-sm transition focus:outline-none focus:ring-2 ${
-                    fieldErrors.venue
-                      ? 'border-rose-400 focus:ring-rose-500/20 bg-rose-50/30'
-                      : 'border-slate-300 focus:ring-[#FCA311]/25 focus:border-[#FCA311]'
-                  }`}
-                />
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="venue" className="block text-xs font-semibold text-slate-700">
+                    Room / Venue Location <span className="text-rose-500">*</span>
+                  </label>
+                  {venues.length > 0 && useCustomVenue && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUseCustomVenue(false);
+                        setFormData((p) => ({ ...p, venueId: '', venue: '' }));
+                      }}
+                      className="text-[11px] font-bold text-[#14213D] hover:text-[#FCA311] underline cursor-pointer"
+                    >
+                      Select Campus Room List
+                    </button>
+                  )}
+                </div>
+
+                {loadingVenues ? (
+                  <div className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-500">
+                    Loading campus rooms &amp; seating capacities...
+                  </div>
+                ) : !useCustomVenue && venues.length > 0 ? (
+                  <select
+                    id="venue"
+                    name="venueId"
+                    value={formData.venueId}
+                    onChange={handleVenueSelect}
+                    className={`w-full px-3.5 py-2.5 rounded-lg border text-xs sm:text-sm bg-white transition focus:outline-none focus:ring-2 ${
+                      fieldErrors.venue
+                        ? 'border-rose-400 focus:ring-rose-500/20 bg-rose-50/30'
+                        : 'border-slate-300 focus:ring-[#FCA311]/25 focus:border-[#FCA311]'
+                    }`}
+                  >
+                    <option value="">-- Select a Campus Room / Venue --</option>
+                    {venues.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name} — Max {Number(v.maxCapacity).toLocaleString()} seats
+                      </option>
+                    ))}
+                    <option value="__custom__">+ Enter custom off-list venue</option>
+                  </select>
+                ) : (
+                  <input
+                    id="venue"
+                    name="venue"
+                    type="text"
+                    value={formData.venue}
+                    onChange={handleInputChange}
+                    placeholder="e.g. Central Auditorium, BAUST / Academic Building 2, Room 304"
+                    className={`w-full px-3.5 py-2.5 rounded-lg border text-xs sm:text-sm transition focus:outline-none focus:ring-2 ${
+                      fieldErrors.venue
+                        ? 'border-rose-400 focus:ring-rose-500/20 bg-rose-50/30'
+                        : 'border-slate-300 focus:ring-[#FCA311]/25 focus:border-[#FCA311]'
+                    }`}
+                  />
+                )}
+
+                {venueFetchError && (
+                  <p className="mt-1 text-[11px] text-amber-700 font-medium">
+                    Could not load admin room catalog; manual venue entry enabled.
+                  </p>
+                )}
+
                 {fieldErrors.venue && (
                   <p className="mt-1 text-xs text-rose-600 font-medium">{fieldErrors.venue}</p>
                 )}
               </div>
 
               <div>
-                <label htmlFor="capacity" className="block text-xs font-semibold text-slate-700 mb-1">
-                  Attendee Capacity
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="capacity" className="block text-xs font-semibold text-slate-700">
+                    Attendee Capacity
+                  </label>
+                  {selectedVenue && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFormData((p) => ({
+                          ...p,
+                          capacity: Number(selectedVenue.maxCapacity),
+                        }));
+                        setFieldErrors((p) => ({ ...p, capacity: null }));
+                      }}
+                      className="text-[11px] font-bold text-[#14213D] hover:text-[#FCA311] underline cursor-pointer"
+                    >
+                      Max ({selectedVenue.maxCapacity})
+                    </button>
+                  )}
+                </div>
                 <input
                   id="capacity"
                   name="capacity"
                   type="number"
                   min="1"
+                  max={selectedVenue ? Number(selectedVenue.maxCapacity) : undefined}
                   value={formData.capacity}
                   onChange={handleInputChange}
-                  placeholder="100"
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#FCA311]/25 focus:border-[#FCA311] transition"
+                  placeholder={selectedVenue ? String(selectedVenue.maxCapacity) : '100'}
+                  className={`w-full px-3.5 py-2.5 rounded-lg border text-xs sm:text-sm focus:outline-none focus:ring-2 transition ${
+                    fieldErrors.capacity ||
+                    (selectedVenue &&
+                      formData.capacity !== '' &&
+                      Number(formData.capacity) > Number(selectedVenue.maxCapacity))
+                      ? 'border-rose-400 focus:ring-rose-500/20 bg-rose-50/30 text-rose-800'
+                      : 'border-slate-300 focus:ring-[#FCA311]/25 focus:border-[#FCA311]'
+                  }`}
                 />
+                {selectedVenue && (
+                  <p className="mt-1 text-[11px] font-medium text-slate-500">
+                    Room seating limit: <strong className="text-[#14213D]">{selectedVenue.maxCapacity} seats</strong>
+                  </p>
+                )}
+                {fieldErrors.capacity && (
+                  <p className="mt-1 text-xs text-rose-600 font-medium">{fieldErrors.capacity}</p>
+                )}
               </div>
             </div>
+
+            {/* Selected Room Capacity Overview Card */}
+            {selectedVenue && (
+              <div className="p-3.5 rounded-xl bg-[#14213D]/5 border border-[#14213D]/15 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-start gap-2.5">
+                  <span className="text-lg leading-none mt-0.5">🪑</span>
+                  <div className="text-xs">
+                    <p className="font-extrabold text-[#14213D]">
+                      {selectedVenue.name} — Maximum Seating Capacity: {Number(selectedVenue.maxCapacity).toLocaleString()} seats
+                    </p>
+                    <p className="text-[11px] text-slate-600 mt-0.5">
+                      {selectedVenue.building ? `${selectedVenue.building}` : 'BAUST Campus'}
+                      {selectedVenue.roomNumber ? ` • ${selectedVenue.roomNumber}` : ''}
+                      {selectedVenue.notes ? ` — ${selectedVenue.notes}` : ''}
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold self-start sm:self-center flex-shrink-0 ${
+                    Number(formData.capacity || 0) > Number(selectedVenue.maxCapacity)
+                      ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                      : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                  }`}
+                >
+                  {Number(formData.capacity || 0) > Number(selectedVenue.maxCapacity)
+                    ? 'Exceeds Room Limit'
+                    : `Limit: ${formData.capacity || 0} / ${selectedVenue.maxCapacity} seats`}
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Section 2b: Accepted Payment Methods & Account Details */}

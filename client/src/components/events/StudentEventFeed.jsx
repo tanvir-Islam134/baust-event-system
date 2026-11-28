@@ -314,7 +314,10 @@ export default function StudentEventFeed({
             const isFree = ticketPrice === 0;
 
             const registeredCount = Number(event.registeredCount) || 0;
-            const capacity = Number(event.capacity) || 100;
+            const rawCap = Number(event.capacity) || 100;
+            const capacity = event.venueMaxCapacity
+              ? Math.min(rawCap, Number(event.venueMaxCapacity))
+              : rawCap;
             const percentFilled = Math.min(Math.round((registeredCount / capacity) * 100), 100);
             const isPast = checkIsPast(event);
 

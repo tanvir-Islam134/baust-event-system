@@ -75,6 +75,15 @@ export class RegistrationRepository extends BaseRepository {
         }
       }
 
+      // Resolve live room seating capacity if event is linked to a room/venue
+      let venueMaxCap = eventData.venueMaxCapacity ? Number(eventData.venueMaxCapacity) : null;
+      if (eventData.venueId) {
+        const venueDoc = await transaction.get(this.db.collection('venues').doc(eventData.venueId));
+        if (venueDoc.exists && venueDoc.data()?.maxCapacity) {
+          venueMaxCap = Number(venueDoc.data().maxCapacity);
+        }
+      }
+
       // 2. Validate event status
       if (eventData.status !== 'approved') {
         throw new Error(`Event is not open for registration (Current status: ${eventData.status}).`);
@@ -85,10 +94,17 @@ export class RegistrationRepository extends BaseRepository {
         throw new Error('Registration is closed for past events.');
       }
 
-      // 4. Validate capacity limit
+      // 4. Validate event + venue seating capacity limit
+      const configuredCapacity = Number(eventData.capacity) || venueMaxCap || 100;
+      const effectiveCapacity =
+        venueMaxCap && venueMaxCap > 0
+          ? Math.min(configuredCapacity, venueMaxCap)
+          : configuredCapacity;
       const currentCount = eventData.registeredCount || 0;
-      if (currentCount >= eventData.capacity) {
-        throw new Error(`Registration failed: Event capacity (${eventData.capacity}) has been reached.`);
+      if (currentCount >= effectiveCapacity) {
+        throw new Error(
+          `Registration failed: Event/venue seating capacity (${effectiveCapacity}) has been reached.`
+        );
       }
 
       // Ensure no active registration exists with this deterministic ID

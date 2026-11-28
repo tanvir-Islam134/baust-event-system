@@ -294,7 +294,10 @@ export default function EventDetailsPage() {
   }
 
   const regCount = event.registeredCount || 0;
-  const capacity = event.capacity || 100;
+  const rawCapacity = Number(event.capacity) || 100;
+  const capacity = event.venueMaxCapacity
+    ? Math.min(rawCapacity, Number(event.venueMaxCapacity))
+    : rawCapacity;
   const isFull = regCount >= capacity;
   const isApproved = event.status === 'approved';
   const capacityPercent = Math.min(100, Math.round((regCount / capacity) * 100));
@@ -577,6 +580,7 @@ export default function EventDetailsPage() {
                 <h4 className="text-base font-bold text-slate-800">Registration Capacity</h4>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Seats are assigned on a first-come, first-served basis via atomic transactions.
+                  {event.venueMaxCapacity ? ` (Venue Max: ${event.venueMaxCapacity} seats)` : ''}
                 </p>
               </div>
               <div className="text-right">

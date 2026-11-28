@@ -1,6 +1,7 @@
 import { eventRepository } from '../repositories/event.repository.js';
 import { userRepository } from '../repositories/user.repository.js';
 import { registrationRepository } from '../repositories/registration.repository.js';
+import { venueRepository, normalizeVenueKey } from '../repositories/venue.repository.js';
 import { AppError } from '../middlewares/errorHandler.js';
 import { CreateEventInputSchema, UpdateEventStatusSchema, UpdateEventSchema } from '../schemas/event.schema.js';
 import { attachConflictFlags, isEventInPast } from '../utils/conflictDetector.js';
@@ -24,6 +25,55 @@ const getAllActiveEvents = async () => {
   } catch {
     return [];
   }
+};
+
+/**
+ * Attach live room/venue seating limit metadata onto event documents so organizers and admins
+ * see current room limits even if an admin adjusts room seating capacity later.
+ */
+const attachVenueMetadata = async (events = []) => {
+  if (!Array.isArray(events) || events.length === 0) return [];
+  let venues = [];
+  try {
+    venues = await venueRepository.findAllSorted({ includeInactive: true });
+  } catch {
+    return events;
+  }
+
+  const byId = new Map();
+  const byName = new Map();
+  for (const v of venues) {
+    if (v?.id) byId.set(v.id, v);
+    const key = normalizeVenueKey(v?.name);
+    if (key) byName.set(key, v);
+  }
+
+  return events.map((ev) => {
+    const matched =
+      (ev.venueId && byId.get(ev.venueId)) ||
+      byName.get(normalizeVenueKey(ev.venue)) ||
+      null;
+
+    if (!matched) {
+      return {
+        ...ev,
+        venueMaxCapacity: ev.venueMaxCapacity ? Number(ev.venueMaxCapacity) : null,
+        venueCapacityExceeded: false,
+      };
+    }
+
+    const roomMax = Number(matched.maxCapacity);
+    const configuredCap = Number(ev.capacity) || roomMax;
+    return {
+      ...ev,
+      venueId: ev.venueId || matched.id,
+      venueMaxCapacity: roomMax,
+      venueBuilding: matched.building || null,
+      venueRoomNumber: matched.roomNumber || null,
+      venueCapacityExceeded: configuredCap > roomMax,
+      effectiveCapacity: Math.min(configuredCap, roomMax),
+    };
+  });
 };
 
 /**
@@ -99,8 +149,49 @@ export const createEvent = async (creatorUid, rawEventData) => {
        creator.clubAffiliation ||
        'Central BAUST Event Management');
 
+  // Resolve room/venue seating capacity limit
+  const resolvedVenue = await venueRepository.resolveVenue(
+    validatedInput.venueId || null,
+    validatedInput.venue
+  );
+
+  if (validatedInput.venueId && !resolvedVenue) {
+    throw new AppError('Selected room or venue was not found.', 404);
+  }
+
+  let finalVenueName = validatedInput.venue;
+  let finalVenueId = null;
+  let finalVenueMaxCapacity = null;
+  let finalCapacity =
+    validatedInput.capacity !== undefined ? Number(validatedInput.capacity) : 100;
+
+  if (resolvedVenue) {
+    if (resolvedVenue.isActive === false) {
+      throw new AppError(
+        `Selected room/venue "${resolvedVenue.name}" is currently inactive or unavailable.`,
+        400
+      );
+    }
+    finalVenueMaxCapacity = Number(resolvedVenue.maxCapacity);
+    finalVenueId = resolvedVenue.id;
+    finalVenueName = resolvedVenue.name;
+
+    if (validatedInput.capacity === undefined) {
+      finalCapacity = finalVenueMaxCapacity;
+    } else if (finalCapacity > finalVenueMaxCapacity) {
+      throw new AppError(
+        `Attendee capacity (${finalCapacity}) exceeds "${resolvedVenue.name}" maximum seating capacity of ${finalVenueMaxCapacity} seats.`,
+        400
+      );
+    }
+  }
+
   const eventPayload = {
     ...validatedInput,
+    venue: finalVenueName,
+    venueId: finalVenueId,
+    venueMaxCapacity: finalVenueMaxCapacity,
+    capacity: finalCapacity,
     createdBy: creatorUid,
     organizerId: creatorUid,
     clubName: assignedClub,
@@ -132,7 +223,7 @@ export const getEvents = async (filters = {}, requestingUser = null) => {
   if (!statusFilter || statusFilter === 'approved') {
     const events = await eventRepository.findApproved(filters);
     const activeEvents = await getAllActiveEvents();
-    return attachConflictFlags(events, activeEvents);
+    return attachVenueMetadata(attachConflictFlags(events, activeEvents));
   }
 
   // 2. Requesting 'pending' events:
@@ -144,7 +235,7 @@ export const getEvents = async (filters = {}, requestingUser = null) => {
       const myEvents = await eventRepository.findByCreator(requestingUser.uid);
       const myPending = myEvents.filter((ev) => ev.status === 'pending');
       const activeEvents = await getAllActiveEvents();
-      return attachConflictFlags(myPending, activeEvents);
+      return attachVenueMetadata(attachConflictFlags(myPending, activeEvents));
     }
     // Regular students or guests cannot access unapproved events
     return [];
@@ -155,13 +246,13 @@ export const getEvents = async (filters = {}, requestingUser = null) => {
     const all = await eventRepository.findAll();
     const filtered = all.filter((ev) => ev.status === statusFilter);
     const activeEvents = await getAllActiveEvents();
-    return attachConflictFlags(filtered, activeEvents);
+    return attachVenueMetadata(attachConflictFlags(filtered, activeEvents));
   }
 
   // Default fallback for safe public visibility:
   const events = await eventRepository.findApproved(filters);
   const activeEvents = await getAllActiveEvents();
-  return attachConflictFlags(events, activeEvents);
+  return attachVenueMetadata(attachConflictFlags(events, activeEvents));
 };
 
 export const getApprovedEvents = getEvents;
@@ -179,7 +270,7 @@ export const getMyEvents = async (creatorUid, requestingUser = null) => {
       ? await eventRepository.findAll()
       : await eventRepository.findByCreator(creatorUid);
   const activeEvents = await getAllActiveEvents();
-  return attachConflictFlags(events, activeEvents);
+  return attachVenueMetadata(attachConflictFlags(events, activeEvents));
 };
 
 /**
@@ -189,7 +280,7 @@ export const getMyEvents = async (creatorUid, requestingUser = null) => {
 export const getAdminQueue = async () => {
   const events = await eventRepository.findPendingEvents();
   const activeEvents = await getAllActiveEvents();
-  return attachConflictFlags(events, activeEvents);
+  return attachVenueMetadata(attachConflictFlags(events, activeEvents));
 };
 
 /**
@@ -233,7 +324,7 @@ export const getCalendarEvents = async (filters = {}, requestingUser = null) => 
   }
 
   const allActive = await getAllActiveEvents();
-  return attachConflictFlags(events, allActive);
+  return attachVenueMetadata(attachConflictFlags(events, allActive));
 };
 
 /**
@@ -246,7 +337,7 @@ export const getEventById = async (eventId) => {
     throw new AppError(`Event with ID '${eventId}' not found`, 404);
   }
   const activeEvents = await getAllActiveEvents();
-  const [flagged] = attachConflictFlags([event], activeEvents);
+  const [flagged] = await attachVenueMetadata(attachConflictFlags([event], activeEvents));
   return flagged;
 };
 
@@ -269,7 +360,7 @@ export const updateEventStatus = async (eventId, statusData) => {
     validated.rejectionReason || null
   );
 
-  return updated;
+  return attachVenueMetadata([updated]).then((arr) => arr[0] || updated);
 };
 
 /**
@@ -317,6 +408,68 @@ export const updateEvent = async (eventId, updateData, requestingUser) => {
   const validated = UpdateEventSchema.parse(updateData);
 
   let payloadToUpdate = { ...validated };
+
+  // Enforce room/venue maximum seating capacity when venue or capacity changes
+  const touchesVenueOrCapacity =
+    validated.capacity !== undefined ||
+    validated.venue !== undefined ||
+    validated.venueId !== undefined;
+
+  if (touchesVenueOrCapacity) {
+    const targetVenueId =
+      validated.venueId !== undefined ? validated.venueId : existingEvent.venueId || null;
+    const targetVenueName =
+      validated.venue !== undefined ? validated.venue : existingEvent.venue;
+
+    const resolvedVenue = await venueRepository.resolveVenue(
+      validated.venueId !== undefined ? validated.venueId : targetVenueId,
+      targetVenueName
+    );
+
+    if (validated.venueId && !resolvedVenue) {
+      throw new AppError('Selected room or venue was not found.', 404);
+    }
+
+    if (
+      resolvedVenue &&
+      resolvedVenue.isActive === false &&
+      (validated.venueId !== undefined || validated.venue !== undefined)
+    ) {
+      throw new AppError(
+        `Selected room/venue "${resolvedVenue.name}" is currently inactive or unavailable.`,
+        400
+      );
+    }
+
+    const currentRegistered = Number(existingEvent.registeredCount) || 0;
+    const nextCapacity =
+      validated.capacity !== undefined
+        ? Number(validated.capacity)
+        : Number(existingEvent.capacity ?? resolvedVenue?.maxCapacity ?? 100);
+
+    if (validated.capacity !== undefined && nextCapacity < currentRegistered) {
+      throw new AppError(
+        `Attendee capacity (${nextCapacity}) cannot be lower than current registrations (${currentRegistered}).`,
+        400
+      );
+    }
+
+    if (resolvedVenue) {
+      const roomMax = Number(resolvedVenue.maxCapacity);
+      if (nextCapacity > roomMax) {
+        throw new AppError(
+          `Attendee capacity (${nextCapacity}) exceeds "${resolvedVenue.name}" maximum seating capacity of ${roomMax} seats.`,
+          400
+        );
+      }
+      payloadToUpdate.venueId = resolvedVenue.id;
+      payloadToUpdate.venue = resolvedVenue.name;
+      payloadToUpdate.venueMaxCapacity = roomMax;
+    } else if (validated.venue !== undefined || validated.venueId !== undefined) {
+      payloadToUpdate.venueId = null;
+      payloadToUpdate.venueMaxCapacity = null;
+    }
+  }
 
   if (validated.ticketPrice !== undefined && validated.fee === undefined) {
     payloadToUpdate.fee = validated.ticketPrice;
@@ -453,7 +606,7 @@ export const updateEvent = async (eventId, updateData, requestingUser) => {
     }
   }
 
-  return updated;
+  return attachVenueMetadata([updated]).then((arr) => arr[0] || updated);
 };
 
 /**
