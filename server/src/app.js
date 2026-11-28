@@ -67,6 +67,7 @@ app.use(
       return callback(null, true); // Fallback allow to prevent any CORS block
     },
     credentials: true,
+    exposedHeaders: ['X-Refreshed-Token', 'X-Certificate-Id'],
   })
 );
 

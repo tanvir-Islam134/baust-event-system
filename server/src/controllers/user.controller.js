@@ -1,4 +1,5 @@
 import * as userService from '../services/user.service.js';
+import * as authService from '../services/auth.service.js';
 import * as notifService from '../services/notification.service.js';
 import { AppError } from '../middlewares/errorHandler.js';
 import { recordAdminActivity } from '../services/activityLog.service.js';
@@ -10,10 +11,21 @@ import { recordAdminActivity } from '../services/activityLog.service.js';
 export const updateProfile = async (req, res, next) => {
   try {
     const updatedUser = await userService.updateStudentProfile(req.user.uid, req.body, req.user?.role);
+    let freshToken = null;
+    try {
+      const authData = authService.generateAuthResponse(updatedUser, req.user.uid, updatedUser.role);
+      freshToken = authData?.token || null;
+      if (freshToken) {
+        res.setHeader('X-Refreshed-Token', freshToken);
+      }
+    } catch {
+      // ignore if secret absent in isolated unit tests
+    }
     res.status(200).json({
       success: true,
       message: 'Profile updated successfully',
       data: updatedUser,
+      ...(freshToken ? { token: freshToken } : {}),
     });
   } catch (error) {
     next(error);
@@ -303,6 +315,45 @@ export const listUsers = async (req, res, next) => {
 export const updateUserRole = async (req, res, next) => {
   try {
     const updatedUser = await userService.updateUserRoleAndStatus(req.params.id, req.body);
+
+    // Notify target user and emit live socket role update so session/token refreshes immediately
+    const targetRole = String(updatedUser?.role || req.body?.role || 'participant').toLowerCase();
+    const isPromotedOrganizer = targetRole === 'organizer';
+    try {
+      await notifService.createOrganizerNotification({
+        recipientId: req.params.id,
+        senderId: req.user?.uid || 'admin',
+        senderName: req.user?.name || 'BAUST Administration',
+        senderEmail: req.user?.email || 'admin@baust.edu.bd',
+        type: isPromotedOrganizer ? 'organizer_request_approved' : 'role_updated',
+        title: isPromotedOrganizer
+          ? 'Organizer Role Assigned'
+          : `Account Role Updated to ${targetRole.toUpperCase()}`,
+        message: isPromotedOrganizer
+          ? `Your account has been assigned Organizer access${updatedUser?.clubAffiliation ? ` for ${updatedUser.clubAffiliation}` : ''}.`
+          : `Your account role was updated to '${targetRole}' by administration.`,
+        data: {
+          role: targetRole,
+          clubAffiliation: updatedUser?.clubAffiliation || null,
+        },
+      });
+    } catch (notifErr) {
+      console.warn('[UserController] updateUserRole notification warning:', notifErr.message);
+    }
+
+    const io = req.app?.get?.('io');
+    if (io) {
+      try {
+        io.to(`user_${req.params.id}`).emit('organizer_status_updated', {
+          status: updatedUser?.organizerStatus || (isPromotedOrganizer ? 'approved' : 'none'),
+          role: targetRole,
+          clubAffiliation: updatedUser?.clubAffiliation || null,
+        });
+      } catch (ioErr) {
+        console.warn('[UserController] updateUserRole socket warning:', ioErr.message);
+      }
+    }
+
     await recordAdminActivity({
       actor: req.user,
       action: 'USER_ROLE_STATUS_UPDATED',

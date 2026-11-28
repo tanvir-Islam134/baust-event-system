@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import notificationService from '../../services/notificationService.js';
 
@@ -88,6 +88,7 @@ export default function DashboardNotificationBar({ user, onTabChange }) {
   const [loading, setLoading] = useState(true);
   const [showAll, setShowAll] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const syncedRoleNotifIdsRef = useRef(new Set());
 
   const userId = user?.uid || user?.id;
   const role = user?.role || 'participant';
@@ -103,6 +104,26 @@ export default function DashboardNotificationBar({ user, onTabChange }) {
           ? res.unreadCount
           : list.filter((n) => !n.isRead).length
       );
+
+      // Refresh auth session & JWT automatically when role-change notifications arrive
+      const roleNotifs = list.filter(
+        (n) =>
+          !n.isRead &&
+          ['organizer_request_approved', 'organizer_request_rejected', 'organizer_demoted', 'role_updated'].includes(
+            n.type
+          )
+      );
+      let shouldSync = false;
+      for (const n of roleNotifs) {
+        const nid = n._id || n.id || `${n.type}:${n.createdAt}`;
+        if (!syncedRoleNotifIdsRef.current.has(nid)) {
+          syncedRoleNotifIdsRef.current.add(nid);
+          shouldSync = true;
+        }
+      }
+      if (shouldSync) {
+        window.dispatchEvent(new Event('auth:sync-session'));
+      }
     } catch (err) {
       console.warn('[DashboardNotificationBar] Fetch warning:', err.message);
     } finally {
@@ -153,7 +174,11 @@ export default function DashboardNotificationBar({ user, onTabChange }) {
 
           events.forEach((evt) => {
             socket.on(evt, () => {
-              if (isMounted) fetchNotifications();
+              if (!isMounted) return;
+              fetchNotifications();
+              if (evt === 'organizer_status_updated') {
+                window.dispatchEvent(new Event('auth:sync-session'));
+              }
             });
           });
         })

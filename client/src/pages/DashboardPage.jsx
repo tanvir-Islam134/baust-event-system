@@ -258,6 +258,12 @@ export default function DashboardPage({ defaultTab = null }) {
   }, [user, refreshUser]);
 
   useEffect(() => {
+    if (activeTab === 'create-event' && refreshUser) {
+      refreshUser();
+    }
+  }, [activeTab, refreshUser]);
+
+  useEffect(() => {
     fetchAdminOrganizersCount();
     fetchAdminPendingRequests();
   }, [fetchAdminOrganizersCount, fetchAdminPendingRequests]);

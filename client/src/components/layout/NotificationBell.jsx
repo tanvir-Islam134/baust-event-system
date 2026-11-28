@@ -37,6 +37,7 @@ export default function NotificationBell() {
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const dropdownRef = useRef(null);
+  const syncedRoleNotifIdsRef = useRef(new Set());
 
   const userId = user?.uid || user?.id;
   const role = user?.role;
@@ -53,6 +54,26 @@ export default function NotificationBell() {
           ? res.unreadCount
           : list.filter((n) => !n.isRead).length
       );
+
+      // Immediately refresh session/JWT when role-change notifications arrive
+      const roleNotifs = list.filter(
+        (n) =>
+          !n.isRead &&
+          ['organizer_request_approved', 'organizer_request_rejected', 'organizer_demoted', 'role_updated'].includes(
+            n.type
+          )
+      );
+      let shouldSync = false;
+      for (const n of roleNotifs) {
+        const nid = n._id || n.id || `${n.type}:${n.createdAt}`;
+        if (!syncedRoleNotifIdsRef.current.has(nid)) {
+          syncedRoleNotifIdsRef.current.add(nid);
+          shouldSync = true;
+        }
+      }
+      if (shouldSync) {
+        window.dispatchEvent(new Event('auth:sync-session'));
+      }
     } catch (err) {
       console.warn('Failed to fetch notifications:', err);
     } finally {
@@ -103,7 +124,11 @@ export default function NotificationBell() {
 
           refreshEvents.forEach((evtName) => {
             socket.on(evtName, () => {
-              if (isMounted) fetchNotifications();
+              if (!isMounted) return;
+              fetchNotifications();
+              if (evtName === 'organizer_status_updated') {
+                window.dispatchEvent(new Event('auth:sync-session'));
+              }
             });
           });
         })

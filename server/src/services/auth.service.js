@@ -19,13 +19,14 @@ export const FIXED_ADMIN_EMAILS = [
 /**
  * Format standard auth response with issued JWT token and sanitized profile.
  */
-const generateAuthResponse = (user, uid, activeRole = null) => {
+export const generateAuthResponse = (user, uid, activeRole = null) => {
   const jwtSecret = process.env.JWT_SECRET;
   if (!jwtSecret) {
     throw new AppError('Server configuration error: JWT_SECRET missing', 500);
   }
 
-  const role = activeRole || user.role || 'participant';
+  const rawRole = activeRole || user.role || 'participant';
+  const role = String(rawRole).trim().toLowerCase() || 'participant';
   const tokenPayload = {
     uid: user.id || uid,
     email: user.email,

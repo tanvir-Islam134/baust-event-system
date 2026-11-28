@@ -1,22 +1,93 @@
 import jwt from 'jsonwebtoken';
 import { AppError } from './errorHandler.js';
+import { admin } from '../config/firebase.js';
 import { userRepository } from '../repositories/user.repository.js';
 import { isUserProfileComplete } from '../services/user.service.js';
 
-const hasConfiguredFirebase = () =>
+export const hasConfiguredFirebase = () =>
   Boolean(
     process.env.FIRESTORE_EMULATOR_HOST ||
+      process.env.GOOGLE_APPLICATION_CREDENTIALS ||
+      process.env.FIREBASE_SERVICE_ACCOUNT ||
+      admin.apps?.[0]?.options?.credential ||
       (process.env.FIREBASE_PROJECT_ID &&
         process.env.FIREBASE_CLIENT_EMAIL &&
         process.env.FIREBASE_PRIVATE_KEY &&
         !process.env.FIREBASE_PRIVATE_KEY.includes('YOUR_PRIVATE_KEY_HERE'))
   );
 
+const normalizeRole = (role) => String(role || 'participant').trim().toLowerCase() || 'participant';
+
+const defaultFindUserById = async (uid) => {
+  const byId = await userRepository.findById(uid);
+  if (byId) return byId;
+  // Defensive fallback if a user record was stored with an alternate document ID
+  const byUidField = await userRepository.find([['uid', '==', uid]], { limit: 1 });
+  return byUidField?.[0] || null;
+};
+
+/**
+ * Synchronize decoded JWT user payload against live Firestore user record and issue a
+ * fresh `X-Refreshed-Token` response header whenever the DB role differs from the token claim.
+ */
+const syncPayloadWithDatabase = async (
+  decoded,
+  findUserById,
+  isDbConfigured,
+  res = null
+) => {
+  if (!isDbConfigured() || !decoded?.uid) {
+    return {
+      ...decoded,
+      role: normalizeRole(decoded?.role),
+      _dbSynced: false,
+    };
+  }
+
+  const dbUser = await findUserById(decoded.uid);
+  if (!dbUser) {
+    return null;
+  }
+
+  const dbRole = normalizeRole(dbUser.role || decoded.role);
+  const tokenRole = normalizeRole(decoded.role);
+
+  if (res && dbRole !== tokenRole && process.env.JWT_SECRET) {
+    try {
+      const freshToken = jwt.sign(
+        {
+          uid: dbUser.id || decoded.uid,
+          email: dbUser.email || decoded.email,
+          role: dbRole,
+        },
+        process.env.JWT_SECRET,
+        { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
+      );
+      res.setHeader('X-Refreshed-Token', freshToken);
+    } catch (signErr) {
+      console.warn('[AuthMiddleware] Failed to sign refreshed token header:', signErr.message);
+    }
+  }
+
+  return {
+    ...decoded,
+    uid: dbUser.id || decoded.uid,
+    email: dbUser.email || decoded.email,
+    name: dbUser.name || decoded.name || null,
+    role: dbRole,
+    clubAffiliation: dbUser.clubAffiliation || null,
+    organizerStatus: dbUser.organizerStatus || null,
+    organizerRequestStatus: dbUser.organizerRequestStatus || null,
+    profileComplete: isUserProfileComplete(dbUser, dbRole),
+    _dbSynced: true,
+  };
+};
+
 /**
  * Factory for authentication middleware so DB role lookups can also be tested cleanly.
  */
 export const createRequireAuth = (
-  findUserById = (uid) => userRepository.findById(uid),
+  findUserById = defaultFindUserById,
   isDbConfigured = hasConfiguredFirebase
 ) => {
   return async (req, res, next) => {
@@ -35,25 +106,15 @@ export const createRequireAuth = (
 
     try {
       const decoded = jwt.verify(token, jwtSecret);
-      let resolvedUser = decoded;
+      const resolvedUser = await syncPayloadWithDatabase(
+        decoded,
+        findUserById,
+        isDbConfigured,
+        res
+      );
 
-      // Verify live user record from Firestore so role promotions/changes apply immediately
-      if (isDbConfigured() && decoded?.uid) {
-        const dbUser = await findUserById(decoded.uid);
-        if (!dbUser) {
-          return next(new AppError('User account not found. Please log in again.', 401));
-        }
-
-        resolvedUser = {
-          ...decoded,
-          email: dbUser.email || decoded.email,
-          name: dbUser.name || decoded.name || null,
-          role: dbUser.role || decoded.role || 'participant',
-          clubAffiliation: dbUser.clubAffiliation || null,
-          organizerStatus: dbUser.organizerStatus || null,
-          organizerRequestStatus: dbUser.organizerRequestStatus || null,
-          profileComplete: isUserProfileComplete(dbUser, dbUser.role),
-        };
+      if (!resolvedUser) {
+        return next(new AppError('User account not found. Please log in again.', 401));
       }
 
       // Attach synchronized user payload { uid, email, role, clubAffiliation, ... }
@@ -98,23 +159,13 @@ export const optionalAuth = async (req, res, next) => {
 
   try {
     const decoded = jwt.verify(token, jwtSecret);
-    req.user = decoded;
-
-    if (hasConfiguredFirebase() && decoded?.uid) {
-      const dbUser = await userRepository.findById(decoded.uid);
-      if (dbUser) {
-        req.user = {
-          ...decoded,
-          email: dbUser.email || decoded.email,
-          name: dbUser.name || decoded.name || null,
-          role: dbUser.role || decoded.role || 'participant',
-          clubAffiliation: dbUser.clubAffiliation || null,
-          organizerStatus: dbUser.organizerStatus || null,
-          organizerRequestStatus: dbUser.organizerRequestStatus || null,
-          profileComplete: isUserProfileComplete(dbUser, dbUser.role),
-        };
-      }
-    }
+    const resolvedUser = await syncPayloadWithDatabase(
+      decoded,
+      defaultFindUserById,
+      hasConfiguredFirebase,
+      res
+    );
+    req.user = resolvedUser;
   } catch {
     req.user = null;
   }
@@ -123,27 +174,60 @@ export const optionalAuth = async (req, res, next) => {
 };
 
 /**
+ * Factory for DB-verified role authorization middleware.
+ * Ensures the permission check always verifies the user's current role from the database
+ * before evaluating allowedRoles.
+ */
+export const createRequireRole = (
+  allowedRoles,
+  findUserById = defaultFindUserById,
+  isDbConfigured = hasConfiguredFirebase
+) => {
+  const roles = (Array.isArray(allowedRoles) ? allowedRoles : [allowedRoles]).map((r) =>
+    normalizeRole(r)
+  );
+
+  return async (req, res, next) => {
+    try {
+      if (!req.user) {
+        return next(new AppError('Authentication required before role verification', 401));
+      }
+
+      if (!req.user._dbSynced && isDbConfigured() && req.user.uid) {
+        const synced = await syncPayloadWithDatabase(
+          req.user,
+          findUserById,
+          isDbConfigured,
+          res
+        );
+        if (!synced) {
+          return next(new AppError('User account not found. Please log in again.', 401));
+        }
+        req.user = synced;
+      }
+
+      const currentRole = normalizeRole(req.user.role);
+      req.user.role = currentRole;
+
+      if (!roles.includes(currentRole)) {
+        return next(
+          new AppError(
+            `Forbidden: Role '${currentRole}' lacks permissions for this action. Required: [${roles.join(', ')}]`,
+            403
+          )
+        );
+      }
+
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+};
+
+/**
  * Middleware to authorize requests based on user roles.
  * Allowed roles: 'admin' | 'organizer' | 'participant' | 'guest'
  * @param {string | string[]} allowedRoles - Single role or array of allowed roles
  */
-export const requireRole = (allowedRoles) => {
-  const roles = Array.isArray(allowedRoles) ? allowedRoles : [allowedRoles];
-
-  return (req, res, next) => {
-    if (!req.user) {
-      return next(new AppError('Authentication required before role verification', 401));
-    }
-
-    if (!roles.includes(req.user.role)) {
-      return next(
-        new AppError(
-          `Forbidden: Role '${req.user.role}' lacks permissions for this action. Required: [${roles.join(', ')}]`,
-          403
-        )
-      );
-    }
-
-    next();
-  };
-};
+export const requireRole = (allowedRoles) => createRequireRole(allowedRoles);

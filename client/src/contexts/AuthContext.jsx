@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { signInWithPopup, signOut } from 'firebase/auth';
 import { auth, googleAuthProvider } from '../firebase.js';
 import api from '../services/api.js';
@@ -17,22 +17,42 @@ export const AuthProvider = ({ children }) => {
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const refreshInFlightRef = useRef(null);
+  const lastSyncAtRef = useRef(0);
 
   const refreshUser = useCallback(async () => {
-    try {
-      const res = await api.get('/auth/me');
-      const freshToken = res.data?.token;
-      const profile = res.data?.data?.user || res.data?.data || res.data;
-      if (freshToken) {
-        sessionStorage.setItem('token', freshToken);
-        setToken(freshToken);
+    if (typeof window === 'undefined') return null;
+    const activeToken = sessionStorage.getItem('token');
+    if (!activeToken) return null;
+    if (refreshInFlightRef.current) return refreshInFlightRef.current;
+
+    const promise = (async () => {
+      try {
+        const res = await api.get('/auth/me', {
+          params: { _t: Date.now() },
+          headers: { 'Cache-Control': 'no-cache' },
+        });
+        const freshToken = res.data?.token;
+        const profile = res.data?.data?.user || res.data?.data || res.data;
+        if (freshToken) {
+          sessionStorage.setItem('token', freshToken);
+          setToken(freshToken);
+        }
+        if (profile) {
+          setUser(profile);
+        }
+        lastSyncAtRef.current = Date.now();
+        return profile;
+      } catch (err) {
+        console.warn('[AuthContext] Failed to refresh user profile:', err.message);
+        return null;
+      } finally {
+        refreshInFlightRef.current = null;
       }
-      setUser(profile);
-      return profile;
-    } catch (err) {
-      console.warn('[AuthContext] Failed to refresh user profile:', err.message);
-      return null;
-    }
+    })();
+
+    refreshInFlightRef.current = promise;
+    return promise;
   }, []);
 
   // Initialize and verify stored session on app load
@@ -46,7 +66,10 @@ export const AuthProvider = ({ children }) => {
       const storedToken = sessionStorage.getItem('token');
       if (storedToken) {
         try {
-          const res = await api.get('/auth/me');
+          const res = await api.get('/auth/me', {
+            params: { _t: Date.now() },
+            headers: { 'Cache-Control': 'no-cache' },
+          });
           const freshToken = res.data?.token;
           const profile = res.data?.data?.user || res.data?.data || res.data;
           if (freshToken) {
@@ -56,6 +79,7 @@ export const AuthProvider = ({ children }) => {
             setToken(storedToken);
           }
           setUser(profile);
+          lastSyncAtRef.current = Date.now();
         } catch (err) {
           console.warn('[AuthContext] Session expired or invalid:', err.message);
           sessionStorage.removeItem('token');
@@ -83,9 +107,55 @@ export const AuthProvider = ({ children }) => {
       localStorage.removeItem('token');
     };
 
+    const handleSyncSession = () => {
+      if (sessionStorage.getItem('token')) {
+        refreshUser();
+      }
+    };
+
+    const handleTokenRefreshed = (evt) => {
+      const nextToken = evt?.detail?.token || sessionStorage.getItem('token');
+      if (nextToken) {
+        setToken(nextToken);
+      }
+      refreshUser();
+    };
+
+    const handleUserSynced = (evt) => {
+      const nextToken = evt?.detail?.token;
+      const nextUser = evt?.detail?.user;
+      if (nextToken) {
+        setToken(nextToken);
+      }
+      if (nextUser) {
+        setUser(nextUser);
+      }
+    };
+
+    const handleFocusOrVisible = () => {
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      if (!sessionStorage.getItem('token')) return;
+      if (Date.now() - lastSyncAtRef.current > 5000) {
+        refreshUser();
+      }
+    };
+
     window.addEventListener('auth:unauthorized', handleUnauthorized);
-    return () => window.removeEventListener('auth:unauthorized', handleUnauthorized);
-  }, []);
+    window.addEventListener('auth:sync-session', handleSyncSession);
+    window.addEventListener('auth:token-refreshed', handleTokenRefreshed);
+    window.addEventListener('auth:user-synced', handleUserSynced);
+    window.addEventListener('focus', handleFocusOrVisible);
+    document.addEventListener('visibilitychange', handleFocusOrVisible);
+
+    return () => {
+      window.removeEventListener('auth:unauthorized', handleUnauthorized);
+      window.removeEventListener('auth:sync-session', handleSyncSession);
+      window.removeEventListener('auth:token-refreshed', handleTokenRefreshed);
+      window.removeEventListener('auth:user-synced', handleUserSynced);
+      window.removeEventListener('focus', handleFocusOrVisible);
+      document.removeEventListener('visibilitychange', handleFocusOrVisible);
+    };
+  }, [refreshUser]);
 
   /**
    * Google Sign-in flow (Existing users only):

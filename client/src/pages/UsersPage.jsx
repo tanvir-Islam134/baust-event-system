@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { useAuth } from '../contexts/AuthContext.jsx';
 import userService from '../services/userService.js';
 import ClubOrganizersDirectory, { BAUST_CLUBS } from '../components/ClubOrganizersDirectory.jsx';
 
 export default function UsersPage() {
+  const { user: currentUser, refreshUser } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTab = searchParams.get('tab');
   const tabFromUrl = rawTab ? rawTab.trim().toLowerCase() : '';
@@ -97,6 +99,9 @@ export default function UsersPage() {
         payload.organizerRequestStatus = 'approved';
       }
       await userService.updateUserRole(userId, payload);
+      if (userId === (currentUser?.uid || currentUser?.id) && refreshUser) {
+        await refreshUser();
+      }
       showToast(`User role updated to ${newRole}`);
       await fetchUsers();
     } catch (err) {
@@ -126,6 +131,9 @@ export default function UsersPage() {
     try {
       setUpdatingUserId(userId);
       await userService.approveOrganizer(userId);
+      if (userId === (currentUser?.uid || currentUser?.id) && refreshUser) {
+        await refreshUser();
+      }
       showToast(`Organizer approved successfully for ${clubName || 'club'}! User promoted to Organizer.`);
       await fetchUsers();
     } catch (err) {

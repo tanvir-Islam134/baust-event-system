@@ -1,4 +1,5 @@
 import * as adminService from '../services/admin.service.js';
+import * as notifService from '../services/notification.service.js';
 import { getAdminActivityLogs, recordAdminActivity } from '../services/activityLog.service.js';
 
 /**
@@ -27,6 +28,35 @@ export const demoteOrganizer = async (req, res, next) => {
   try {
     const targetUserId = req.params.id;
     const updatedUser = await adminService.demoteOrganizer(targetUserId);
+
+    try {
+      await notifService.createParticipantNotification({
+        recipientId: targetUserId,
+        senderId: req.user?.uid || 'admin',
+        senderName: req.user?.name || 'BAUST Administration',
+        senderEmail: req.user?.email || 'admin@baust.edu.bd',
+        type: 'role_updated',
+        title: 'Organizer Role Removed',
+        message: 'Your organizer privileges have been reverted to Participant by administration.',
+        data: { role: 'participant', clubAffiliation: null },
+      });
+    } catch {
+      // ignore non-critical notification failure
+    }
+
+    const io = req.app?.get?.('io');
+    if (io) {
+      try {
+        io.to(`user_${targetUserId}`).emit('organizer_status_updated', {
+          status: 'none',
+          role: 'participant',
+          clubAffiliation: null,
+        });
+      } catch {
+        // ignore socket error
+      }
+    }
+
     await recordAdminActivity({
       actor: req.user,
       action: 'ORGANIZER_DEMOTED',
