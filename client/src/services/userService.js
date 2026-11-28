@@ -55,11 +55,17 @@ export const userService = {
   },
 
   /**
-   * Approve an organizer request (Admin only). Enforces max 2 organizers per club limit.
+   * Approve an organizer request (Admin only). Enforces max 2 organizers per club limit
+   * and optional unique club designation assignment.
    * @param {string} userId - Target user Firebase UID
+   * @param {string|null} [designation=null] - Official designation assigned by Admin
    */
-  approveOrganizer: async (userId) => {
-    const response = await api.post('/users/approve-organizer', { userId });
+  approveOrganizer: async (userId, designation = null) => {
+    const payload = { userId };
+    if (designation && String(designation).trim()) {
+      payload.designation = String(designation).trim();
+    }
+    const response = await api.post('/users/approve-organizer', payload);
     return response.data?.data || response.data;
   },
 

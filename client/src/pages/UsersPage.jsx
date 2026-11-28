@@ -1,8 +1,11 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import userService from '../services/userService.js';
-import ClubOrganizersDirectory, { BAUST_CLUBS } from '../components/ClubOrganizersDirectory.jsx';
+import ClubOrganizersDirectory, {
+  BAUST_CLUBS,
+  BAUST_ORGANIZER_DESIGNATIONS,
+} from '../components/ClubOrganizersDirectory.jsx';
 
 export default function UsersPage() {
   const { user: currentUser, refreshUser } = useAuth();
@@ -36,6 +39,33 @@ export default function UsersPage() {
 
   // Mutation state
   const [updatingUserId, setUpdatingUserId] = useState(null);
+  const [pendingDesignations, setPendingDesignations] = useState({});
+
+  // Map active club organizers' designations so Admins cannot assign duplicate designations in the same club
+  const takenDesignationsMap = useMemo(() => {
+    const map = {};
+    users.forEach((u) => {
+      if (u.role === 'organizer' && u.clubAffiliation && u.designation) {
+        const clubKey = u.clubAffiliation.trim().toLowerCase();
+        const desKey = u.designation.trim().toLowerCase();
+        if (!map[clubKey]) map[clubKey] = new Map();
+        map[clubKey].set(desKey, {
+          userId: u.id,
+          name: u.name || u.email || 'another organizer',
+        });
+      }
+    });
+    return map;
+  }, [users]);
+
+  const getDesignationConflict = (clubName, designationValue, excludeUserId = null) => {
+    if (!clubName || !designationValue) return null;
+    const clubMap = takenDesignationsMap[clubName.trim().toLowerCase()];
+    if (!clubMap) return null;
+    const holder = clubMap.get(designationValue.trim().toLowerCase());
+    if (!holder || (excludeUserId && holder.userId === excludeUserId)) return null;
+    return holder.name;
+  };
 
   // Application Dossier Inspection Modal state
   const [viewingRequest, setViewingRequest] = useState(null);
@@ -127,14 +157,20 @@ export default function UsersPage() {
     }
   };
 
-  const handleApproveRequest = async (userId, clubName) => {
+  const handleApproveRequest = async (userId, clubName, explicitDesignation = null) => {
     try {
       setUpdatingUserId(userId);
-      await userService.approveOrganizer(userId);
+      const chosenDesignation =
+        explicitDesignation !== null
+          ? explicitDesignation
+          : pendingDesignations[userId] || null;
+      await userService.approveOrganizer(userId, chosenDesignation || null);
       if (userId === (currentUser?.uid || currentUser?.id) && refreshUser) {
         await refreshUser();
       }
-      showToast(`Organizer approved successfully for ${clubName || 'club'}! User promoted to Organizer.`);
+      showToast(
+        `Organizer approved successfully for ${clubName || 'club'}${chosenDesignation ? ` as ${chosenDesignation}` : ''}!`
+      );
       await fetchUsers();
     } catch (err) {
       const errMsg =
@@ -143,6 +179,33 @@ export default function UsersPage() {
         err.message ||
         'Failed to approve organizer request';
       showToast(errMsg, 'error');
+    } finally {
+      setUpdatingUserId(null);
+    }
+  };
+
+  const handleDesignationChange = async (userId, newDesignation) => {
+    try {
+      setUpdatingUserId(userId);
+      await userService.updateUserRole(userId, {
+        designation: newDesignation && newDesignation.trim() ? newDesignation.trim() : null,
+      });
+      if (userId === (currentUser?.uid || currentUser?.id) && refreshUser) {
+        await refreshUser();
+      }
+      showToast(
+        newDesignation
+          ? `Organizer designation updated to ${newDesignation}`
+          : 'Organizer designation cleared'
+      );
+      await fetchUsers();
+    } catch (err) {
+      showToast(
+        err.response?.data?.error?.message ||
+          err.message ||
+          'Failed to update designation',
+        'error'
+      );
     } finally {
       setUpdatingUserId(null);
     }
@@ -356,7 +419,7 @@ export default function UsersPage() {
                       const applicantDept = app.department || reqUser.department;
                       const applicantMobile = app.mobileNumber || reqUser.mobileNumber;
                       const requestedClub = app.clubAffiliation || reqUser.clubAffiliation || 'Unspecified Club';
-                      const proposedDesignation = app.designation || reqUser.designation || 'Club Organizer';
+                      const assignedDesignationInput = pendingDesignations[reqUser.id] || '';
                       const statement = app.reason || reqUser.bio || '';
 
                       return (
@@ -409,18 +472,38 @@ export default function UsersPage() {
                             </div>
                           </td>
 
-                          {/* Club Affiliation & Role */}
+                          {/* Club Affiliation & Admin Designation Assignment */}
                           <td className="py-4 px-4">
-                            <div className="space-y-1">
+                            <div className="space-y-1.5">
                               <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 border border-[#E5E5E5] text-[#14213D] font-bold text-xs max-w-xs truncate">
                                 <span>🏛️</span>
                                 <span className="truncate">{requestedClub}</span>
                               </div>
                               <div>
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-700 font-semibold text-[11px]">
-                                  <span>Proposed Role:</span>
-                                  <strong>{proposedDesignation}</strong>
-                                </span>
+                                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-0.5">
+                                  Assign Designation (Admin)
+                                </label>
+                                <select
+                                  disabled={isUpdating}
+                                  value={assignedDesignationInput}
+                                  onChange={(e) =>
+                                    setPendingDesignations((prev) => ({
+                                      ...prev,
+                                      [reqUser.id]: e.target.value,
+                                    }))
+                                  }
+                                  className="text-[11px] border border-slate-300 rounded-md px-2 py-1 bg-white text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#FCA311] max-w-[200px]"
+                                >
+                                  <option value="">-- Assign Later / Unassigned --</option>
+                                  {BAUST_ORGANIZER_DESIGNATIONS.map((des) => {
+                                    const holder = getDesignationConflict(requestedClub, des, reqUser.id);
+                                    return (
+                                      <option key={des} value={des} disabled={Boolean(holder)}>
+                                        {des}{holder ? ` (Assigned: ${holder})` : ''}
+                                      </option>
+                                    );
+                                  })}
+                                </select>
                               </div>
                             </div>
                           </td>
@@ -652,26 +735,47 @@ export default function UsersPage() {
                             </div>
                           </td>
 
-                          {/* Club Affiliation Selector */}
+                          {/* Club Affiliation & Designation Selectors */}
                           <td className="py-3.5 px-4">
-                            <select
-                              disabled={isUpdating}
-                              value={u.clubAffiliation || ''}
-                              onChange={(e) => handleClubChange(u.id, e.target.value)}
-                              className={`text-xs border rounded-lg px-2.5 py-1.5 transition cursor-pointer max-w-[210px] truncate ${
-                                u.clubAffiliation
-                                  ? 'bg-amber-50 border-amber-300 text-amber-900 font-bold'
-                                  : 'bg-white border-slate-200 text-slate-400 italic'
-                              }`}
-                              title="Assign or update official club affiliation"
-                            >
-                              <option value="">(None / No Club)</option>
-                              {BAUST_CLUBS.map((c) => (
-                                <option key={c} value={c}>
-                                  🏛️ {c}
-                                </option>
-                              ))}
-                            </select>
+                            <div className="space-y-1.5">
+                              <select
+                                disabled={isUpdating}
+                                value={u.clubAffiliation || ''}
+                                onChange={(e) => handleClubChange(u.id, e.target.value)}
+                                className={`text-xs border rounded-lg px-2.5 py-1.5 transition cursor-pointer max-w-[210px] truncate block ${
+                                  u.clubAffiliation
+                                    ? 'bg-amber-50 border-amber-300 text-amber-900 font-bold'
+                                    : 'bg-white border-slate-200 text-slate-400 italic'
+                                }`}
+                                title="Assign or update official club affiliation"
+                              >
+                                <option value="">(None / No Club)</option>
+                                {BAUST_CLUBS.map((c) => (
+                                  <option key={c} value={c}>
+                                    🏛️ {c}
+                                  </option>
+                                ))}
+                              </select>
+                              {u.role === 'organizer' && u.clubAffiliation && (
+                                <select
+                                  disabled={isUpdating}
+                                  value={u.designation || ''}
+                                  onChange={(e) => handleDesignationChange(u.id, e.target.value)}
+                                  className="text-[11px] border border-indigo-200 bg-indigo-50/70 text-indigo-900 font-semibold rounded-lg px-2 py-1 max-w-[210px] truncate block cursor-pointer"
+                                  title="Assign unique club designation (Admin only)"
+                                >
+                                  <option value="">Designation: Unassigned</option>
+                                  {BAUST_ORGANIZER_DESIGNATIONS.map((des) => {
+                                    const holder = getDesignationConflict(u.clubAffiliation, des, u.id);
+                                    return (
+                                      <option key={des} value={des} disabled={Boolean(holder)}>
+                                        {des}{holder ? ` (Taken: ${holder})` : ''}
+                                      </option>
+                                    );
+                                  })}
+                                </select>
+                              )}
+                            </div>
                           </td>
 
                           {/* Role selection dropdown */}
@@ -786,7 +890,7 @@ export default function UsersPage() {
               const applicantBatch = app.batch || viewingRequest.batch || 'N/A';
               const applicantMobile = app.mobileNumber || viewingRequest.mobileNumber || 'N/A';
               const requestedClub = app.clubAffiliation || viewingRequest.clubAffiliation || 'Unspecified Club';
-              const proposedDesignation = app.designation || viewingRequest.designation || 'Club Organizer';
+              const modalDesignation = pendingDesignations[viewingRequest.id] || '';
               const statement = app.reason || viewingRequest.bio || '';
               const appliedAt = app.appliedAt ? new Date(app.appliedAt).toLocaleString() : null;
 
@@ -822,12 +926,30 @@ export default function UsersPage() {
                           <span>{requestedClub}</span>
                         </span>
                       </div>
-                      <div>
-                        <span className="text-slate-400 block text-[11px] font-semibold">Proposed Designation</span>
-                        <span className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-indigo-100 text-indigo-900 font-bold text-xs mt-0.5">
-                          <span>👔</span>
-                          <span>{proposedDesignation}</span>
+                      <div className="min-w-[210px]">
+                        <span className="text-slate-400 block text-[11px] font-semibold mb-1">
+                          Assign Designation (Admin Only)
                         </span>
+                        <select
+                          value={modalDesignation}
+                          onChange={(e) =>
+                            setPendingDesignations((prev) => ({
+                              ...prev,
+                              [viewingRequest.id]: e.target.value,
+                            }))
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white text-indigo-900 font-semibold text-xs focus:outline-none focus:ring-2 focus:ring-[#FCA311]"
+                        >
+                          <option value="">-- Assign Later / Unassigned --</option>
+                          {BAUST_ORGANIZER_DESIGNATIONS.map((des) => {
+                            const holder = getDesignationConflict(requestedClub, des, viewingRequest.id);
+                            return (
+                              <option key={des} value={des} disabled={Boolean(holder)}>
+                                {des}{holder ? ` (Assigned to ${holder})` : ''}
+                              </option>
+                            );
+                          })}
+                        </select>
                       </div>
                     </div>
                     {appliedAt && (

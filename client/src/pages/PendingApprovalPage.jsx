@@ -268,9 +268,9 @@ export default function PendingApprovalPage() {
                     </span>
                   </div>
                   <div className="flex justify-between items-center py-1 border-b border-slate-200/60">
-                    <span className="text-slate-500">Proposed Designation</span>
+                    <span className="text-slate-500">Executive Designation</span>
                     <span className="font-semibold text-indigo-700">
-                      {app.designation || user.designation || 'Club Organizer'}
+                      {user.designation || 'Pending Admin Assignment'}
                     </span>
                   </div>
                   {(app.reason || user.bio) && (

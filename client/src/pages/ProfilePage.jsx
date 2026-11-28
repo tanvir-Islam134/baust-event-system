@@ -138,7 +138,6 @@ export default function ProfilePage() {
     batch: '',
     mobileNumber: '',
     clubAffiliation: '',
-    designation: '',
     reason: '',
   });
   const [requestingOrganizer, setRequestingOrganizer] = useState(false);
@@ -240,7 +239,6 @@ export default function ProfilePage() {
         batch: appData.batch || pData.batch || (user.role === 'participant' ? user.batch : '') || '',
         mobileNumber: appData.mobileNumber || pData.mobileNumber || (user.role === 'participant' ? user.mobileNumber : '') || '',
         clubAffiliation: appData.clubAffiliation || '',
-        designation: appData.designation || user.designation || 'Event Coordinator',
         reason: appData.reason || '',
       });
 
@@ -436,7 +434,6 @@ export default function ProfilePage() {
       const payload = {
         name: organizerForm.name ? organizerForm.name.trim() : undefined,
         clubAffiliation: organizerForm.clubAffiliation ? organizerForm.clubAffiliation.trim() : null,
-        designation: organizerForm.designation ? organizerForm.designation.trim() : null,
         department: organizerForm.department ? organizerForm.department.trim() : null,
         mobileNumber: organizerForm.mobileNumber ? organizerForm.mobileNumber.trim() : null,
         officeLocation: organizerForm.officeLocation ? organizerForm.officeLocation.trim() : null,
@@ -535,7 +532,6 @@ export default function ProfilePage() {
         department: organizerAppForm.department.trim(),
         batch: organizerAppForm.batch.trim(),
         mobileNumber: organizerAppForm.mobileNumber.trim(),
-        designation: organizerAppForm.designation?.trim() || 'Club Organizer',
         reason: organizerAppForm.reason?.trim() || '',
       });
       await refreshUser();
@@ -916,9 +912,9 @@ export default function ProfilePage() {
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[11px] font-semibold">Executive Designation / Role</span>
+                  <span className="text-slate-400 block text-[11px] font-semibold">Executive Designation</span>
                   <span className="font-bold text-indigo-700">
-                    {user?.organizerApplicationDetails?.designation || user?.designation || organizerAppForm.designation || 'Club Organizer'}
+                    {user?.designation || 'Pending Admin Assignment'}
                   </span>
                 </div>
                 {(user?.organizerApplicationDetails?.reason || user?.bio || organizerAppForm.reason) && (
@@ -1158,32 +1154,19 @@ export default function ProfilePage() {
                   />
                 </div>
 
-                {/* Proposed Role / Designation */}
+                {/* Admin-Controlled Designation Notice */}
                 <div>
-                  <label htmlFor="orgAppDesignation" className="block text-xs font-semibold text-slate-700 mb-1">
-                    Proposed Designation / Role <span className="text-rose-500">*</span>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Executive Designation / Committee Role
                   </label>
-                  <input
-                    type="text"
-                    id="orgAppDesignation"
-                    name="designation"
-                    list="designationSuggestions"
-                    value={organizerAppForm.designation}
-                    onChange={handleOrganizerAppChange}
-                    required
-                    placeholder="e.g. Event Coordinator, General Secretary"
-                    className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-xs text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-[#FCA311] transition"
-                  />
-                  <datalist id="designationSuggestions">
-                    <option value="President" />
-                    <option value="Vice President" />
-                    <option value="General Secretary" />
-                    <option value="Event Coordinator" />
-                    <option value="Organizing Secretary" />
-                    <option value="Technical Secretary" />
-                    <option value="Treasurer / Finance Executive" />
-                    <option value="Executive Member" />
-                  </datalist>
+                  <div className="flex items-center gap-2 px-3.5 py-2.5 bg-slate-100 rounded-lg border border-slate-200 text-xs text-slate-600 font-medium">
+                    <span>🛡️</span>
+                    <span>Assigned by Admin upon approval</span>
+                    <span className="ml-auto text-[11px] text-slate-400 font-semibold">🔒 Admin Only</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    To prevent duplicate titles inside a club, designations are set exclusively by university administration.
+                  </p>
                 </div>
 
                 {/* Club Affiliation Dropdown */}
@@ -1490,25 +1473,23 @@ export default function ProfilePage() {
                 </p>
               </div>
 
-              {/* Executive Designation */}
+              {/* Executive Designation (Assigned exclusively by Admin) */}
               <div>
-                <label htmlFor="orgDesignation" className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Executive Designation / Committee Role
                 </label>
-                <select
-                  id="orgDesignation"
-                  name="designation"
-                  value={organizerForm.designation}
-                  onChange={handleOrganizerChange}
-                  className="w-full px-3.5 py-2 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#FCA311] transition bg-white"
-                >
-                  <option value="">-- Select Designation --</option>
-                  {BAUST_ORGANIZER_DESIGNATIONS.map((des) => (
-                    <option key={des} value={des}>
-                      {des}
-                    </option>
-                  ))}
-                </select>
+                <div className="flex items-center gap-2 px-3.5 py-2.5 bg-slate-100 rounded-lg border border-slate-300 text-sm font-bold text-slate-800 shadow-xs">
+                  <span>👔</span>
+                  <span className={organizerForm.designation ? 'text-slate-800' : 'text-slate-500 italic font-medium'}>
+                    {organizerForm.designation || 'Pending Admin Assignment'}
+                  </span>
+                  <span className="ml-auto text-xs text-slate-500 font-semibold flex items-center gap-1 select-none">
+                    🔒 Assigned by Admin
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1 italic">
+                  Note: Only administrators can assign or update organizer designations to prevent duplicate roles in your club.
+                </p>
               </div>
 
               {/* Department */}

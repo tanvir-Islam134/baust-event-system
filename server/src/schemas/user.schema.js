@@ -48,18 +48,23 @@ export const RequestOrganizerSchema = z
     batch: z.string().trim().optional(),
     department: z.string().trim().optional(),
     mobileNumber: z.string().trim().optional(),
-    designation: z.string().trim().optional(),
+    designation: z.string().trim().nullable().optional(),
     reason: z.string().trim().optional(),
     statement: z.string().trim().optional(),
   })
   .refine((data) => data.clubAffiliation || data.club, {
     message: 'Club selection is required',
+  })
+  .refine((data) => !(data.designation && data.designation.trim()), {
+    message: 'Designation cannot be self-selected; only an administrator can assign designations.',
+    path: ['designation'],
   });
 
 export const ApproveOrganizerSchema = z
   .object({
     userId: z.string().trim().min(1, 'userId is required').optional(),
     id: z.string().trim().min(1, 'id is required').optional(),
+    designation: z.string().trim().max(80, 'Designation cannot exceed 80 characters').nullable().optional(),
   })
   .refine((data) => data.userId || data.id, {
     message: 'User ID (userId) is required',
@@ -101,13 +106,15 @@ export const AdminUpdateUserRoleSchema = z
     organizerRequestStatus: OrganizerRequestStatusEnum.optional(),
     organizerStatus: OrganizerStatusEnum.optional(),
     clubAffiliation: z.string().trim().nullable().optional(),
+    designation: z.string().trim().max(80, 'Designation cannot exceed 80 characters').nullable().optional(),
   })
   .refine(
     (data) =>
       data.role !== undefined ||
       data.organizerRequestStatus !== undefined ||
       data.organizerStatus !== undefined ||
-      data.clubAffiliation !== undefined,
+      data.clubAffiliation !== undefined ||
+      data.designation !== undefined,
     {
       message: 'At least one field to update must be provided',
     }

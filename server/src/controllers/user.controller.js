@@ -39,6 +39,13 @@ export const updateProfile = async (req, res, next) => {
  */
 export const requestOrganizer = async (req, res, next) => {
   try {
+    if (req.body?.designation && String(req.body.designation).trim()) {
+      throw new AppError(
+        'Forbidden: Users cannot select their own designation. Only an administrator can assign designations.',
+        403
+      );
+    }
+
     const updatedUser = await userService.submitOrganizerRequest(req.user.uid, req.body);
     const targetClub = req.body?.clubAffiliation || req.body?.club || updatedUser.clubAffiliation || 'Club';
     const appDetails = updatedUser.organizerApplicationDetails || {};
@@ -52,14 +59,13 @@ export const requestOrganizer = async (req, res, next) => {
         senderEmail: updatedUser.email || req.user.email,
         type: 'new_organizer_request',
         title: 'New Organizer Request',
-        message: `${appDetails.name || updatedUser.name || 'A student'} has applied for ${appDetails.designation || 'Organizer'} role for ${targetClub}.`,
+        message: `${appDetails.name || updatedUser.name || 'A student'} has applied for Organizer privileges for ${targetClub}.`,
         data: {
           clubAffiliation: targetClub,
           department: appDetails.department || updatedUser.department || null,
           studentId: appDetails.studentId || updatedUser.studentId || null,
           batch: appDetails.batch || updatedUser.batch || null,
           mobileNumber: appDetails.mobileNumber || updatedUser.mobileNumber || null,
-          designation: appDetails.designation || null,
           reason: appDetails.reason || null,
         },
       });
@@ -78,7 +84,6 @@ export const requestOrganizer = async (req, res, next) => {
             name: appDetails.name || updatedUser.name,
             email: updatedUser.email,
             clubAffiliation: targetClub,
-            designation: appDetails.designation,
             studentId: appDetails.studentId || updatedUser.studentId,
             batch: appDetails.batch || updatedUser.batch,
             department: appDetails.department || updatedUser.department,
@@ -179,7 +184,9 @@ export const approveOrganizer = async (req, res, next) => {
     if (!targetUserId) {
       throw new AppError('userId is required', 400);
     }
-    const updatedUser = await userService.approveOrganizerRequest(targetUserId);
+    const updatedUser = await userService.approveOrganizerRequest(targetUserId, {
+      designation: req.body?.designation ?? null,
+    });
 
     // Auto-mark any pending admin notifications for this applicant as read
     try {
@@ -194,10 +201,11 @@ export const approveOrganizer = async (req, res, next) => {
         recipientId: targetUserId,
         type: 'organizer_request_approved',
         title: 'Organizer Application Approved',
-        message: `Congratulations! Your organizer privileges for ${updatedUser.clubAffiliation || 'your club'} have been approved.`,
+        message: `Congratulations! Your organizer privileges for ${updatedUser.clubAffiliation || 'your club'}${updatedUser.designation ? ` as ${updatedUser.designation}` : ''} have been approved.`,
         data: {
           role: 'organizer',
           clubAffiliation: updatedUser.clubAffiliation,
+          designation: updatedUser.designation || null,
         },
       });
     } catch (notifErr) {
@@ -228,10 +236,11 @@ export const approveOrganizer = async (req, res, next) => {
       targetType: 'user',
       targetId: targetUserId,
       targetLabel: updatedUser?.name || updatedUser?.email || targetUserId,
-      summary: `Approved organizer request for ${updatedUser?.name || updatedUser?.email || targetUserId}${updatedUser?.clubAffiliation ? ` (${updatedUser.clubAffiliation})` : ''}`,
+      summary: `Approved organizer request for ${updatedUser?.name || updatedUser?.email || targetUserId}${updatedUser?.clubAffiliation ? ` (${updatedUser.clubAffiliation})` : ''}${updatedUser?.designation ? ` — ${updatedUser.designation}` : ''}`,
       details: {
         targetEmail: updatedUser?.email || null,
         clubAffiliation: updatedUser?.clubAffiliation || null,
+        designation: updatedUser?.designation || null,
         newRole: updatedUser?.role || 'organizer',
       },
     });
@@ -381,11 +390,12 @@ export const updateUserRole = async (req, res, next) => {
           ? 'Organizer Role Assigned'
           : `Account Role Updated to ${targetRole.toUpperCase()}`,
         message: isPromotedOrganizer
-          ? `Your account has been assigned Organizer access${updatedUser?.clubAffiliation ? ` for ${updatedUser.clubAffiliation}` : ''}.`
+          ? `Your account has been assigned Organizer access${updatedUser?.clubAffiliation ? ` for ${updatedUser.clubAffiliation}` : ''}${updatedUser?.designation ? ` as ${updatedUser.designation}` : ''}.`
           : `Your account role was updated to '${targetRole}' by administration.`,
         data: {
           role: targetRole,
           clubAffiliation: updatedUser?.clubAffiliation || null,
+          designation: updatedUser?.designation || null,
         },
       });
     } catch (notifErr) {

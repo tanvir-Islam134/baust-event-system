@@ -33,6 +33,8 @@ export const getApprovedOrganizers = async () => {
       clubAffiliation: clubAssigned,
       clubName: clubAssigned,
       clubId: u.clubId || clubAssigned,
+      designation: u.roleProfiles?.organizer?.designation ?? u.designation ?? null,
+      photoURL: u.photoURL || null,
       role: u.role || 'organizer',
       organizerRequestStatus: u.organizerRequestStatus || 'approved',
       organizerStatus: u.organizerStatus || 'approved',
@@ -62,11 +64,23 @@ export const demoteOrganizer = async (targetUserId) => {
     throw new AppError(`User with ID '${targetUserId}' not found`, 404);
   }
 
+  const roleProfiles = { ...(user.roleProfiles || {}) };
+  if (roleProfiles.organizer) {
+    roleProfiles.organizer = {
+      ...roleProfiles.organizer,
+      designation: null,
+      clubAffiliation: null,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
   const updated = await userRepository.update(targetUserId, {
     role: 'participant',
     organizerRequestStatus: 'none',
     organizerStatus: 'none',
     clubAffiliation: null,
+    designation: null,
+    roleProfiles,
   });
 
   return updated;

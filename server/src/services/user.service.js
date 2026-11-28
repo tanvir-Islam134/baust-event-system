@@ -13,6 +13,47 @@ const hasFilledProfileValue = (val) => {
   return Boolean(cleaned && cleaned !== 'null' && cleaned !== 'undefined' && cleaned !== 'n/a');
 };
 
+const normalizeKey = (val) => String(val || '').trim().toLowerCase();
+
+/**
+ * Ensure no two active organizers within the same club share an identical designation.
+ * Allows unassigned (`null` / empty) designations cleanly while blocking duplicate non-empty titles.
+ */
+const ensureUniqueClubDesignation = async ({
+  clubAffiliation,
+  designation,
+  excludeUserId = null,
+  clubMembers = null,
+}) => {
+  const cleanDesignation = designation ? String(designation).trim() : '';
+  const targetDesKey = normalizeKey(cleanDesignation);
+  const targetClubKey = normalizeKey(clubAffiliation);
+  if (!targetDesKey || !targetClubKey) return;
+
+  let peers = clubMembers;
+  if (!Array.isArray(peers)) {
+    const allOrganizers = await userRepository.findByRole('organizer');
+    peers = (allOrganizers || []).filter(
+      (u) => normalizeKey(u.clubAffiliation) === targetClubKey
+    );
+  }
+
+  const conflict = peers.find((peer) => {
+    const peerId = peer.id || peer.uid;
+    if (excludeUserId && peerId === excludeUserId) return false;
+    const peerDesignation =
+      peer.roleProfiles?.organizer?.designation ?? peer.designation ?? null;
+    return normalizeKey(peerDesignation) === targetDesKey;
+  });
+
+  if (conflict) {
+    throw new AppError(
+      `Duplicate Designation: "${cleanDesignation}" is already assigned to ${conflict.name || conflict.email || 'another organizer'} in "${clubAffiliation}". Please assign a unique designation.`,
+      409
+    );
+  }
+};
+
 /**
  * Determine whether a user's profile contains all required fields for their active role.
  * Participants require name, department, studentId, mobileNumber, batch, section, level, and term.
@@ -141,9 +182,24 @@ export const updateStudentProfile = async (userId, profileData, callerRole = nul
     topLevelUpdates.level = validated.level !== undefined ? validated.level : (currentRoleProfile.level || null);
     topLevelUpdates.term = validated.term !== undefined ? validated.term : (currentRoleProfile.term || null);
   } else if (role === 'organizer') {
+    const existingDesignation =
+      currentRoleProfile.designation !== undefined
+        ? currentRoleProfile.designation
+        : (user.designation || null);
+    if (
+      validated.designation !== undefined &&
+      validated.designation !== null &&
+      normalizeKey(validated.designation) !== normalizeKey(existingDesignation)
+    ) {
+      throw new AppError(
+        'Forbidden: Organizer designations can only be assigned or modified by an administrator.',
+        403
+      );
+    }
+    updatedRoleProfile.designation = existingDesignation;
     topLevelUpdates.clubAffiliation = validated.clubAffiliation !== undefined ? validated.clubAffiliation : (currentRoleProfile.clubAffiliation || user.clubAffiliation || null);
     topLevelUpdates.department = validated.department !== undefined ? validated.department : (currentRoleProfile.department || null);
-    topLevelUpdates.designation = validated.designation !== undefined ? validated.designation : (currentRoleProfile.designation || null);
+    topLevelUpdates.designation = existingDesignation;
     topLevelUpdates.mobileNumber = validated.mobileNumber !== undefined ? validated.mobileNumber : (currentRoleProfile.mobileNumber || null);
     topLevelUpdates.officeLocation = validated.officeLocation !== undefined ? validated.officeLocation : (currentRoleProfile.officeLocation || null);
     topLevelUpdates.bio = validated.bio !== undefined ? validated.bio : (currentRoleProfile.bio || null);
@@ -166,6 +222,13 @@ export const updateStudentProfile = async (userId, profileData, callerRole = nul
  * @param {{ clubAffiliation?: string, club?: string }} data
  */
 export const submitOrganizerRequest = async (userId, data = {}) => {
+  if (data.designation && String(data.designation).trim()) {
+    throw new AppError(
+      'Forbidden: Users cannot select their own designation. Designation must be assigned by an administrator.',
+      403
+    );
+  }
+
   const club = data.clubAffiliation || data.club;
   if (!club || typeof club !== 'string' || !club.trim()) {
     throw new AppError('Club selection is required to request organizer privileges', 400);
@@ -204,7 +267,7 @@ export const submitOrganizerRequest = async (userId, data = {}) => {
     department: data.department?.trim() || user.department || '',
     mobileNumber: data.mobileNumber?.trim() || user.mobileNumber || '',
     clubAffiliation: targetClub,
-    designation: data.designation?.trim() || 'Club Organizer',
+    designation: null,
     reason: data.reason?.trim() || data.statement?.trim() || '',
     appliedAt: new Date().toISOString(),
   };
@@ -222,7 +285,6 @@ export const submitOrganizerRequest = async (userId, data = {}) => {
   if (data.batch?.trim()) updatePayload.batch = data.batch.trim();
   if (data.department?.trim()) updatePayload.department = data.department.trim();
   if (data.mobileNumber?.trim()) updatePayload.mobileNumber = data.mobileNumber.trim();
-  if (data.designation?.trim()) updatePayload.designation = data.designation.trim();
 
   const updated = await userRepository.update(userId, updatePayload);
 
@@ -302,7 +364,7 @@ export const getOrganizerRequests = async () => {
  * 3. If < 2, updates user's role to 'organizer' and organizerRequestStatus to 'approved'.
  * @param {string} targetUserId - Target Firebase UID
  */
-export const approveOrganizerRequest = async (targetUserId) => {
+export const approveOrganizerRequest = async (targetUserId, options = {}) => {
   return userRepository.runTransaction(async (transaction) => {
     const userRef = userRepository.collection.doc(targetUserId);
     const userSnap = await transaction.get(userRef);
@@ -324,12 +386,27 @@ export const approveOrganizerRequest = async (targetUserId) => {
 
     // Count how many users currently have role === 'organizer' AND clubAffiliation === requested_club
     // Filter out target user in case they already had role organizer
-    const otherOrganizers = activeOrganizersSnap.docs.filter(
-      (doc) => doc.id !== targetUserId
-    );
+    const otherOrganizers = activeOrganizersSnap.docs
+      .filter((doc) => doc.id !== targetUserId)
+      .map((doc) => ({ id: doc.id, ...doc.data() }));
 
     if (otherOrganizers.length >= 2) {
       throw new AppError('Capacity Full: Maximum 2 organizers are allowed for this club.', 400);
+    }
+
+    // Only admin-provided designation may be assigned upon approval; prevent duplicate designations within same club
+    const assignedDesignation =
+      options?.designation && String(options.designation).trim()
+        ? String(options.designation).trim()
+        : null;
+
+    if (assignedDesignation) {
+      await ensureUniqueClubDesignation({
+        clubAffiliation: club,
+        designation: assignedDesignation,
+        excludeUserId: targetUserId,
+        clubMembers: otherOrganizers,
+      });
     }
 
     const timestamp = new Date();
@@ -338,7 +415,7 @@ export const approveOrganizerRequest = async (targetUserId) => {
     const roleProfiles = { ...(userData.roleProfiles || {}) };
     const organizerProfile = { ...(roleProfiles.organizer || {}) };
     organizerProfile.clubAffiliation = club;
-    organizerProfile.designation = appDetails.designation || userData.designation || organizerProfile.designation || 'Club Organizer';
+    organizerProfile.designation = assignedDesignation;
     if (appDetails.department || userData.department) {
       organizerProfile.department = appDetails.department || userData.department;
     }
@@ -354,7 +431,7 @@ export const approveOrganizerRequest = async (targetUserId) => {
     const updateFields = {
       role: 'organizer',
       clubAffiliation: club,
-      designation: organizerProfile.designation,
+      designation: assignedDesignation,
       roleProfiles,
       organizerRequestStatus: 'approved',
       organizerStatus: 'approved',
@@ -447,9 +524,17 @@ export const updateUserRoleAndStatus = async (targetUserId, updateData) => {
   }
 
   const payload = {};
+  const nextRole = validated.role || user.role;
+  const nextClub =
+    validated.clubAffiliation !== undefined
+      ? validated.clubAffiliation
+      : nextRole !== 'organizer'
+      ? null
+      : user.clubAffiliation || null;
+
   if (validated.role) {
     payload.role = validated.role;
-    // When changing/demoting role away from organizer, automatically revoke organizer status & club affiliation
+    // When changing/demoting role away from organizer, automatically revoke organizer status, club & designation
     if (validated.role !== 'organizer') {
       if (validated.organizerRequestStatus === undefined && validated.organizerStatus === undefined) {
         payload.organizerRequestStatus = 'none';
@@ -457,6 +542,9 @@ export const updateUserRoleAndStatus = async (targetUserId, updateData) => {
       }
       if (validated.clubAffiliation === undefined) {
         payload.clubAffiliation = null;
+      }
+      if (validated.designation === undefined) {
+        payload.designation = null;
       }
     } else {
       // If setting directly to organizer role, ensure status is approved
@@ -477,7 +565,41 @@ export const updateUserRoleAndStatus = async (targetUserId, updateData) => {
     } else if ((status === 'rejected' || status === 'none') && !validated.role && user.role === 'organizer') {
       payload.role = 'participant';
       payload.clubAffiliation = null;
+      payload.designation = null;
     }
+  }
+
+  const effectiveRole = payload.role || user.role;
+  const effectiveClub =
+    payload.clubAffiliation !== undefined ? payload.clubAffiliation : user.clubAffiliation;
+  const nextDesignation =
+    validated.designation !== undefined
+      ? validated.designation && validated.designation.trim()
+        ? validated.designation.trim()
+        : null
+      : payload.designation !== undefined
+      ? payload.designation
+      : user.roleProfiles?.organizer?.designation ?? user.designation ?? null;
+
+  if (effectiveRole === 'organizer' && effectiveClub && nextDesignation) {
+    await ensureUniqueClubDesignation({
+      clubAffiliation: effectiveClub,
+      designation: nextDesignation,
+      excludeUserId: targetUserId,
+    });
+  }
+
+  if (validated.designation !== undefined || payload.designation !== undefined) {
+    const cleanDes = nextDesignation;
+    payload.designation = cleanDes;
+    const roleProfiles = { ...(user.roleProfiles || {}) };
+    roleProfiles.organizer = {
+      ...(roleProfiles.organizer || {}),
+      designation: cleanDes,
+      ...(effectiveClub ? { clubAffiliation: effectiveClub } : {}),
+      updatedAt: new Date().toISOString(),
+    };
+    payload.roleProfiles = roleProfiles;
   }
 
   const updated = await userRepository.update(targetUserId, payload);

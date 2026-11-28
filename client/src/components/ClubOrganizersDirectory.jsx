@@ -1,5 +1,18 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import adminService from '../services/adminService.js';
+import userService from '../services/userService.js';
+
+export const BAUST_ORGANIZER_DESIGNATIONS = [
+  'President',
+  'Vice President',
+  'General Secretary',
+  'Joint Secretary',
+  'Treasurer / Finance Secretary',
+  'Event Coordinator / Convener',
+  'Technical Lead',
+  'Public Relations (PR) Secretary',
+  'Executive Committee Member',
+];
 
 export const BAUST_CLUBS = [
   'BAUST Computer Club (BCC)',
@@ -38,6 +51,11 @@ export default function ClubOrganizersDirectory({ onNotify }) {
   // Demote Modal State
   const [demotingUser, setDemotingUser] = useState(null);
   const [processingDemote, setProcessingDemote] = useState(false);
+
+  // Designation Assignment Modal State (Admin only)
+  const [editingDesignationUser, setEditingDesignationUser] = useState(null);
+  const [designationInput, setDesignationInput] = useState('');
+  const [savingDesignation, setSavingDesignation] = useState(false);
 
   // Local Toast (if parent doesn't provide onNotify)
   const [localToast, setLocalToast] = useState(null);
@@ -94,6 +112,56 @@ export default function ClubOrganizersDirectory({ onNotify }) {
       notify(errMsg, 'error');
     } finally {
       setProcessingDemote(false);
+    }
+  };
+
+  const getClubDesignationConflict = useCallback(
+    (clubName, designationValue, excludeUserId = null) => {
+      if (!clubName || !designationValue) return null;
+      const clubKey = clubName.trim().toLowerCase();
+      const desKey = designationValue.trim().toLowerCase();
+      const match = organizers.find((org) => {
+        if (excludeUserId && org.id === excludeUserId) return false;
+        const orgClub = (org.clubName || org.clubAffiliation || '').trim().toLowerCase();
+        const orgDes = (org.designation || '').trim().toLowerCase();
+        return orgClub === clubKey && orgDes === desKey;
+      });
+      return match ? match.name || match.email || 'another organizer' : null;
+    },
+    [organizers]
+  );
+
+  const openDesignationModal = (org) => {
+    setEditingDesignationUser(org);
+    setDesignationInput(org.designation || '');
+  };
+
+  const handleSaveDesignation = async (e) => {
+    e.preventDefault();
+    if (!editingDesignationUser) return;
+    try {
+      setSavingDesignation(true);
+      await userService.updateUserRole(editingDesignationUser.id, {
+        designation: designationInput && designationInput.trim() ? designationInput.trim() : null,
+      });
+      notify(
+        designationInput
+          ? `Assigned designation "${designationInput}" to ${editingDesignationUser.name}.`
+          : `Cleared designation for ${editingDesignationUser.name}.`,
+        'success'
+      );
+      setEditingDesignationUser(null);
+      await fetchOrganizers();
+    } catch (err) {
+      notify(
+        err.response?.data?.error?.message ||
+          err.response?.data?.message ||
+          err.message ||
+          'Failed to update designation',
+        'error'
+      );
+    } finally {
+      setSavingDesignation(false);
     }
   };
 
@@ -392,8 +460,8 @@ export default function ClubOrganizersDirectory({ onNotify }) {
                             <span className="font-bold text-slate-800 block text-xs leading-snug">
                               {clubName}
                             </span>
-                            <span className="text-[10px] text-indigo-600 font-medium">
-                              Approved Club Organizer
+                            <span className="text-[10px] font-semibold text-indigo-700 block">
+                              {org.designation || 'Designation Unassigned'}
                             </span>
                           </div>
                         </div>
@@ -464,17 +532,28 @@ export default function ClubOrganizersDirectory({ onNotify }) {
 
                       {/* Column 6: Action */}
                       <td className="py-3.5 px-4 align-middle text-right">
-                        <button
-                          type="button"
-                          onClick={() => setDemotingUser(org)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold transition shadow-2xs hover:shadow-xs active:scale-95"
-                          title="Demote organizer back to student"
-                        >
-                          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 7a4 4 0 11-8 0 4 4 0 018 0zM9 14a6 6 0 00-6 6v1h12v-1a6 6 0 00-6-6zM21 12h-6" />
-                          </svg>
-                          <span>Demote</span>
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openDesignationModal(org)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-semibold transition cursor-pointer"
+                            title="Assign or change official club designation"
+                          >
+                            <span>👔</span>
+                            <span>Designation</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDemotingUser(org)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold transition shadow-2xs hover:shadow-xs active:scale-95 cursor-pointer"
+                            title="Demote organizer back to student"
+                          >
+                            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 7a4 4 0 11-8 0 4 4 0 018 0zM9 14a6 6 0 00-6 6v1h12v-1a6 6 0 00-6-6zM21 12h-6" />
+                            </svg>
+                            <span>Demote</span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -566,6 +645,9 @@ export default function ClubOrganizersDirectory({ onNotify }) {
                                   <span className="font-semibold text-slate-800 text-xs block truncate">
                                     {org.name || 'Unnamed Organizer'}
                                   </span>
+                                  <span className="text-[10px] font-bold text-indigo-700 block truncate">
+                                    {org.designation || 'Designation Unassigned'}
+                                  </span>
                                   <span className="text-[10px] text-slate-500 block truncate">
                                     {org.studentId ? `ID: ${org.studentId} • ` : ''}
                                     {org.department || 'BAUST'}
@@ -579,14 +661,24 @@ export default function ClubOrganizersDirectory({ onNotify }) {
                                 </div>
                               </div>
 
-                              <button
-                                type="button"
-                                onClick={() => setDemotingUser(org)}
-                                className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded text-[10px] font-semibold transition flex-shrink-0"
-                                title="Demote organizer"
-                              >
-                                Demote
-                              </button>
+                              <div className="flex flex-col gap-1 flex-shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => openDesignationModal(org)}
+                                  className="px-2 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded text-[10px] font-semibold transition cursor-pointer"
+                                  title="Assign designation"
+                                >
+                                  Designation
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDemotingUser(org)}
+                                  className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded text-[10px] font-semibold transition cursor-pointer"
+                                  title="Demote organizer"
+                                >
+                                  Demote
+                                </button>
+                              </div>
                             </div>
                           ))
                         )}
@@ -696,6 +788,81 @@ export default function ClubOrganizersDirectory({ onNotify }) {
                 )}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Admin Assign / Edit Organizer Designation Modal */}
+      {editingDesignationUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-fade-in">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full p-6 space-y-4">
+            <div>
+              <h3 className="text-base font-bold text-[#14213D]">
+                Assign Club Designation
+              </h3>
+              <p className="text-xs text-slate-500 mt-1">
+                Assign a unique executive designation for{' '}
+                <strong className="text-slate-800">
+                  {editingDesignationUser.name || editingDesignationUser.email}
+                </strong>{' '}
+                in{' '}
+                <strong className="text-[#14213D]">
+                  {editingDesignationUser.clubName || editingDesignationUser.clubAffiliation}
+                </strong>
+                .
+              </p>
+            </div>
+
+            <form onSubmit={handleSaveDesignation} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Official Designation (Admin Only)
+                </label>
+                <select
+                  value={designationInput}
+                  onChange={(e) => setDesignationInput(e.target.value)}
+                  className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#FCA311]"
+                >
+                  <option value="">-- Unassigned / Clear Designation --</option>
+                  {BAUST_ORGANIZER_DESIGNATIONS.map((des) => {
+                    const club =
+                      editingDesignationUser.clubName ||
+                      editingDesignationUser.clubAffiliation;
+                    const holder = getClubDesignationConflict(
+                      club,
+                      des,
+                      editingDesignationUser.id
+                    );
+                    return (
+                      <option key={des} value={des} disabled={Boolean(holder)}>
+                        {des}{holder ? ` (Assigned to ${holder})` : ''}
+                      </option>
+                    );
+                  })}
+                </select>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Designations already held by another organizer in this club are locked to prevent duplicates.
+                </p>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  disabled={savingDesignation}
+                  onClick={() => setEditingDesignationUser(null)}
+                  className="px-4 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingDesignation}
+                  className="px-4 py-2 bg-[#14213D] hover:bg-black text-[#FCA311] rounded-lg text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {savingDesignation ? 'Saving...' : 'Save Designation'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
