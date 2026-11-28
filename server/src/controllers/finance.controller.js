@@ -1,4 +1,5 @@
 import * as financeService from '../services/finance.service.js';
+import { recordAdminActivity } from '../services/activityLog.service.js';
 
 /**
  * POST /api/v1/finances/expenses
@@ -7,6 +8,22 @@ import * as financeService from '../services/finance.service.js';
 export const createExpense = async (req, res, next) => {
   try {
     const expense = await financeService.createExpense(req.user.uid, req.body, req.user);
+    if (req.user?.role === 'admin') {
+      await recordAdminActivity({
+        actor: req.user,
+        action: 'FINANCE_EXPENSE_RECORDED',
+        category: 'payment',
+        targetType: 'event',
+        targetId: expense?.eventId || req.body?.eventId || null,
+        targetLabel: expense?.title || expense?.category || 'Event Expense',
+        summary: `Recorded expense of BDT ${expense?.amount ?? req.body?.amount ?? 0}${expense?.title ? ` (${expense.title})` : ''}`,
+        details: {
+          expenseId: expense?.id || null,
+          amount: expense?.amount ?? null,
+          category: expense?.category || null,
+        },
+      });
+    }
     const io = req.app.get('io');
     if (io) {
       io.emit('finance_updated', { eventId: expense.eventId, type: 'expense_created' });
@@ -49,6 +66,20 @@ export const getExpenses = async (req, res, next) => {
 export const createIncome = async (req, res, next) => {
   try {
     const income = await financeService.createIncome(req.user.uid, req.body);
+    await recordAdminActivity({
+      actor: req.user,
+      action: 'FINANCE_INCOME_RECORDED',
+      category: 'payment',
+      targetType: 'event',
+      targetId: income?.eventId || req.body?.eventId || null,
+      targetLabel: income?.source || income?.title || 'Event Income',
+      summary: `Recorded income of BDT ${income?.amount ?? req.body?.amount ?? 0}${income?.source ? ` from ${income.source}` : ''}`,
+      details: {
+        incomeId: income?.id || null,
+        amount: income?.amount ?? null,
+        type: income?.type || null,
+      },
+    });
     res.status(201).json({
       success: true,
       message: 'Income recorded successfully',
@@ -119,6 +150,21 @@ export const getSummary = async (req, res, next) => {
 export const deleteExpense = async (req, res, next) => {
   try {
     const result = await financeService.deleteExpense(req.params.expenseId, req.user.uid, req.user);
+    if (req.user?.role === 'admin') {
+      await recordAdminActivity({
+        actor: req.user,
+        action: 'FINANCE_EXPENSE_DELETED',
+        category: 'payment',
+        targetType: 'event',
+        targetId: result?.eventId || null,
+        targetLabel: req.params.expenseId,
+        summary: `Deleted expense entry ${req.params.expenseId}`,
+        details: {
+          expenseId: req.params.expenseId,
+          eventId: result?.eventId || null,
+        },
+      });
+    }
     const io = req.app.get('io');
     if (io) {
       io.emit('finance_updated', { eventId: result.eventId, type: 'expense_deleted' });

@@ -1,5 +1,6 @@
 import * as eventService from '../services/event.service.js';
 import * as notifService from '../services/notification.service.js';
+import { recordAdminActivity } from '../services/activityLog.service.js';
 
 /**
  * POST /api/v1/events
@@ -63,6 +64,27 @@ export const create = async (req, res, next) => {
       } catch (socketErr) {
         console.warn('[EventController] Socket emit error:', socketErr.message);
       }
+    }
+
+    if (req.user?.role === 'admin') {
+      await recordAdminActivity({
+        actor: req.user,
+        action: 'EVENT_CREATED',
+        category: 'event',
+        targetType: 'event',
+        targetId: event.id || event._id,
+        targetLabel: eventTitle,
+        summary: `Created event "${eventTitle}" (${eventClub}) scheduled for ${eventDate}`,
+        details: {
+          club: eventClub,
+          date: eventDate,
+          venue: eventVenue,
+          status: event.status || 'pending',
+          isPaid: Boolean(event.isPaid),
+          ticketPrice: event.ticketPrice || event.fee || 0,
+          paymentConfig: event.paymentConfig || null,
+        },
+      });
     }
 
     res.status(201).json({
@@ -283,6 +305,29 @@ export const updateStatus = async (req, res, next) => {
       }
     }
 
+    const statusKey = String(updated?.status || req.body?.status || '').toLowerCase();
+    const statusActionMap = {
+      approved: 'EVENT_APPROVED',
+      rejected: 'EVENT_REJECTED',
+      declined: 'EVENT_DECLINED',
+      completed: 'EVENT_COMPLETED',
+    };
+    await recordAdminActivity({
+      actor: req.user,
+      action: statusActionMap[statusKey] || 'EVENT_STATUS_UPDATED',
+      category: 'event',
+      targetType: 'event',
+      targetId: eventId,
+      targetLabel: updated?.title || existingEvent?.title || eventId,
+      summary: `Changed status of "${updated?.title || existingEvent?.title || eventId}" from ${existingEvent?.status || 'pending'} to ${updated?.status}`,
+      details: {
+        previousStatus: existingEvent?.status || null,
+        newStatus: updated?.status || null,
+        club: updated?.clubName || existingEvent?.clubName || null,
+        reason: req.body?.rejectionReason || req.body?.reason || null,
+      },
+    });
+
     res.status(200).json({
       success: true,
       message: `Event status updated to '${updated.status}' successfully`,
@@ -301,6 +346,41 @@ export const updateStatus = async (req, res, next) => {
 export const update = async (req, res, next) => {
   try {
     const updated = await eventService.updateEvent(req.params.id, req.body, req.user);
+
+    if (req.user?.role === 'admin') {
+      const updatedKeys = Object.keys(req.body || {});
+      const paymentKeys = updatedKeys.filter((k) =>
+        [
+          'isPaid',
+          'ticketPrice',
+          'fee',
+          'paymentConfig',
+          'allowedPaymentMethods',
+          'paymentMethods',
+          'bkashNumber',
+          'paymentAccountNumber',
+        ].includes(k)
+      );
+      const nonPaymentKeys = updatedKeys.filter((k) => !paymentKeys.includes(k));
+      const isPaymentFocus = paymentKeys.length > 0 && nonPaymentKeys.length === 0;
+      await recordAdminActivity({
+        actor: req.user,
+        action: paymentKeys.length > 0 ? 'EVENT_PAYMENT_CONFIG_UPDATED' : 'EVENT_UPDATED',
+        category: isPaymentFocus ? 'payment' : 'event',
+        targetType: 'event',
+        targetId: req.params.id,
+        targetLabel: updated?.title || req.body?.title || req.params.id,
+        summary: isPaymentFocus
+          ? `Updated payment configuration for "${updated?.title || req.params.id}"`
+          : `Updated event details${paymentKeys.length > 0 ? ' and payment options' : ''} for "${updated?.title || req.params.id}"`,
+        details: {
+          updatedFields: updatedKeys,
+          paymentFieldsUpdated: paymentKeys,
+          paymentConfig: updated?.paymentConfig || null,
+          allowedPaymentMethods: updated?.allowedPaymentMethods || null,
+        },
+      });
+    }
 
     const io = req.app?.get?.('io');
     if (io) {
@@ -331,6 +411,20 @@ export const update = async (req, res, next) => {
 export const remove = async (req, res, next) => {
   try {
     const result = await eventService.deleteEvent(req.params.id, req.user);
+    if (req.user?.role === 'admin') {
+      await recordAdminActivity({
+        actor: req.user,
+        action: 'EVENT_DELETED',
+        category: 'event',
+        targetType: 'event',
+        targetId: req.params.id,
+        targetLabel: result?.title || req.params.id,
+        summary: `Deleted event "${result?.title || req.params.id}"`,
+        details: {
+          eventId: req.params.id,
+        },
+      });
+    }
     res.status(200).json({
       success: true,
       message: 'Event deleted successfully',

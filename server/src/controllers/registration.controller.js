@@ -1,6 +1,7 @@
 import * as registrationService from '../services/registration.service.js';
 import * as eventService from '../services/event.service.js';
 import { isEventInPast } from '../utils/conflictDetector.js';
+import { recordAdminActivity } from '../services/activityLog.service.js';
 
 /**
  * POST /api/v1/registrations (and POST /api/v1/register)
@@ -165,6 +166,20 @@ export const getByEvent = async (req, res, next) => {
 export const cancel = async (req, res, next) => {
   try {
     const result = await registrationService.cancelRegistration(req.params.id);
+    await recordAdminActivity({
+      actor: req.user,
+      action: 'REGISTRATION_CANCELLED',
+      category: 'registration',
+      targetType: 'registration',
+      targetId: req.params.id,
+      targetLabel: result?.registration?.attendeeName || result?.registration?.eventTitle || req.params.id,
+      summary: result?.message || `Cancelled registration ${req.params.id}`,
+      details: {
+        registrationId: req.params.id,
+        eventId: result?.registration?.eventId || null,
+        attendeeEmail: result?.registration?.attendeeEmail || null,
+      },
+    });
     res.status(200).json({
       success: true,
       message: result.message,

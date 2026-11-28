@@ -28,6 +28,19 @@ export const adminService = {
     const response = await api.get('/admin/analytics');
     return response.data?.data || response.data;
   },
+
+  /**
+   * Fetch standalone admin activity log / audit trail (Admin only).
+   * @param {{ category?: string, action?: string, actorId?: string, search?: string, limit?: number }} params
+   */
+  getActivityLogs: async (params = {}) => {
+    const response = await api.get('/admin/activity-logs', { params });
+    return {
+      logs: response.data?.data || [],
+      stats: response.data?.stats || { total: 0, byCategory: {} },
+      totalMatched: response.data?.totalMatched ?? (response.data?.data?.length || 0),
+    };
+  },
 };
 
 export default adminService;

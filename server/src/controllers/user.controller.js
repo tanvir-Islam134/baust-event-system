@@ -1,6 +1,7 @@
 import * as userService from '../services/user.service.js';
 import * as notifService from '../services/notification.service.js';
 import { AppError } from '../middlewares/errorHandler.js';
+import { recordAdminActivity } from '../services/activityLog.service.js';
 
 /**
  * PATCH /api/v1/users/me
@@ -157,6 +158,21 @@ export const approveOrganizer = async (req, res, next) => {
       }
     }
 
+    await recordAdminActivity({
+      actor: req.user,
+      action: 'ORGANIZER_APPROVED',
+      category: 'organizer',
+      targetType: 'user',
+      targetId: targetUserId,
+      targetLabel: updatedUser?.name || updatedUser?.email || targetUserId,
+      summary: `Approved organizer request for ${updatedUser?.name || updatedUser?.email || targetUserId}${updatedUser?.clubAffiliation ? ` (${updatedUser.clubAffiliation})` : ''}`,
+      details: {
+        targetEmail: updatedUser?.email || null,
+        clubAffiliation: updatedUser?.clubAffiliation || null,
+        newRole: updatedUser?.role || 'organizer',
+      },
+    });
+
     res.status(200).json({
       success: true,
       message: 'Organizer request approved successfully',
@@ -223,6 +239,20 @@ export const rejectOrganizer = async (req, res, next) => {
       }
     }
 
+    await recordAdminActivity({
+      actor: req.user,
+      action: 'ORGANIZER_REJECTED',
+      category: 'organizer',
+      targetType: 'user',
+      targetId: targetUserId,
+      targetLabel: updatedUser?.name || updatedUser?.email || targetUserId,
+      summary: `Rejected organizer request for ${updatedUser?.name || updatedUser?.email || targetUserId}`,
+      details: {
+        targetEmail: updatedUser?.email || null,
+        rejectionReason: rejectionReason || null,
+      },
+    });
+
     res.status(200).json({
       success: true,
       message: 'Organizer request rejected successfully',
@@ -273,6 +303,22 @@ export const listUsers = async (req, res, next) => {
 export const updateUserRole = async (req, res, next) => {
   try {
     const updatedUser = await userService.updateUserRoleAndStatus(req.params.id, req.body);
+    await recordAdminActivity({
+      actor: req.user,
+      action: 'USER_ROLE_STATUS_UPDATED',
+      category: 'user',
+      targetType: 'user',
+      targetId: req.params.id,
+      targetLabel: updatedUser?.name || updatedUser?.email || req.params.id,
+      summary: `Updated account role/status for ${updatedUser?.name || updatedUser?.email || req.params.id} to role '${updatedUser?.role || req.body?.role || 'updated'}'`,
+      details: {
+        targetEmail: updatedUser?.email || null,
+        role: updatedUser?.role || req.body?.role || null,
+        organizerStatus: updatedUser?.organizerStatus || req.body?.organizerStatus || null,
+        organizerRequestStatus: updatedUser?.organizerRequestStatus || null,
+        clubAffiliation: updatedUser?.clubAffiliation || req.body?.clubAffiliation || null,
+      },
+    });
     res.status(200).json({
       success: true,
       message: 'User role and status updated successfully',

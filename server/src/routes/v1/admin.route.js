@@ -20,5 +20,8 @@ router.delete('/organizers/:id', adminController.demoteOrganizer);
 // GET /api/v1/admin/analytics - University-wide analytics charts dataset
 router.get('/analytics', adminController.getAnalytics);
 
+// GET /api/v1/admin/activity-logs - Dedicated Admin audit trail & activity log
+router.get('/activity-logs', adminController.getActivityLogs);
+
 export default router;
 

@@ -5,4 +5,5 @@ export * from './registration.repository.js';
 export * from './expense.repository.js';
 export * from './income.repository.js';
 export * from './poll.repository.js';
+export * from './activityLog.repository.js';
 
