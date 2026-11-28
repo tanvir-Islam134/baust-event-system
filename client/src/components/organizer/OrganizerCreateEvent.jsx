@@ -611,6 +611,17 @@ export default function OrganizerCreateEvent({ onEventCreated, onCancel }) {
           <div className="pt-4 border-t border-slate-100">
             <PaymentMethodsConfigFields
               ticketPrice={formData.ticketPrice}
+              onTicketPriceChange={(val) => {
+                setFormData((prev) => ({ ...prev, ticketPrice: val }));
+                if (fieldErrors.ticketPrice || fieldErrors.paymentMethods || fieldErrors.bkashNumber) {
+                  setFieldErrors((prev) => ({
+                    ...prev,
+                    ticketPrice: null,
+                    paymentMethods: null,
+                    bkashNumber: null,
+                  }));
+                }
+              }}
               paymentMethods={formData.paymentMethods}
               onChangePaymentMethods={handleUpdatePaymentMethods}
               bkashNumber={formData.bkashNumber}

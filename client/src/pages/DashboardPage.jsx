@@ -867,20 +867,24 @@ export default function DashboardPage({ defaultTab = null }) {
               </div>
               <div className="mt-3">
                 <h3 className="text-2xl font-extrabold text-[#14213D]">
-                  {isOrganizer ? `${myEvents.length} Created` : '4 Active'}
+                  {isAdmin || isOrganizer ? `${myEvents.length} ${isAdmin ? 'Events' : 'Created'}` : '4 Active'}
                 </h3>
                 <p className="text-xs text-slate-500 mt-1 font-medium">
-                  {isOrganizer ? `Linked to ${user?.clubAffiliation || 'your club'}` : 'Upcoming campus events'}
+                  {isAdmin
+                    ? 'Across all BAUST campus clubs'
+                    : isOrganizer
+                    ? `Linked to ${user?.clubAffiliation || 'your club'}`
+                    : 'Upcoming campus events'}
                 </p>
               </div>
               <div className="mt-4 pt-3 border-t border-[#E5E5E5]">
-                {isOrganizer ? (
+                {canManageEvents ? (
                   <button
                     type="button"
                     onClick={() => handleTabChange('manage-events')}
                     className="text-xs font-bold text-[#14213D] hover:text-[#FCA311] flex items-center gap-1 transition cursor-pointer"
                   >
-                    <span>Manage my events</span>
+                    <span>{isAdmin ? 'Manage all events' : 'Manage my events'}</span>
                     <span>&rarr;</span>
                   </button>
                 ) : (

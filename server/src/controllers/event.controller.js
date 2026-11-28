@@ -136,7 +136,7 @@ export const getCalendarEvents = async (req, res, next) => {
  */
 export const getMyEvents = async (req, res, next) => {
   try {
-    const events = await eventService.getMyEvents(req.user.uid);
+    const events = await eventService.getMyEvents(req.user.uid, req.user);
     res.status(200).json({
       success: true,
       data: events,

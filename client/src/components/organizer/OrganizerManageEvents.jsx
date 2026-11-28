@@ -140,14 +140,22 @@ export default function OrganizerManageEvents({
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <h2 className="text-xl font-bold text-slate-800">Published Club Events</h2>
+            <h2 className="text-xl font-bold text-slate-800">
+              {isAdmin ? 'All Campus Events (Admin Management)' : 'Published Club Events'}
+            </h2>
             <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#14213D] text-[#FCA311] border border-[#FCA311]/40">
               {events.length} Total
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            Manage, monitor approvals, and view participant metrics for events created for{' '}
-            <strong className="text-[#14213D] font-bold">🏛️ {clubName}</strong>.
+            {isAdmin
+              ? 'Manage approvals, capacities, and accepted payment options across all BAUST campus clubs.'
+              : (
+                <>
+                  Manage, monitor approvals, and view participant metrics for events created for{' '}
+                  <strong className="text-[#14213D] font-bold">🏛️ {clubName}</strong>.
+                </>
+              )}
           </p>
         </div>
 

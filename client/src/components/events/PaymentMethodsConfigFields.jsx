@@ -72,34 +72,65 @@ export default function PaymentMethodsConfigFields({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Accepted Payment Methods
+              Accepted Payment Methods & Account Details
             </h4>
             <p className="text-[11px] text-slate-500 mt-0.5">
               Select which payment methods students can use during event registration.
             </p>
           </div>
 
-          {isPaid && (
-            <div className="flex items-center gap-2 text-[11px] font-bold">
-              <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
-                {selectedList.length} of {PAYMENT_METHOD_OPTIONS.length} enabled
-              </span>
-              <button
-                type="button"
-                onClick={() => onChangePaymentMethods([...DEFAULT_PAYMENT_METHODS])}
-                className="text-[#14213D] hover:text-[#FCA311] underline cursor-pointer"
-              >
-                Select All
-              </button>
-              <button
-                type="button"
-                onClick={() => onChangePaymentMethods([])}
-                className="text-slate-500 hover:text-rose-600 underline cursor-pointer"
-              >
-                Clear
-              </button>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+            {onTicketPriceChange && (
+              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => onTicketPriceChange(0)}
+                  className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
+                    !isPaid
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Free (৳0)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!isPaid) onTicketPriceChange(100);
+                  }}
+                  className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
+                    isPaid
+                      ? 'bg-[#14213D] text-[#FCA311] shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Paid Ticket
+                </button>
+              </div>
+            )}
+
+            {isPaid && (
+              <>
+                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                  {selectedList.length} of {PAYMENT_METHOD_OPTIONS.length} enabled
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onChangePaymentMethods([...DEFAULT_PAYMENT_METHODS])}
+                  className="text-[#14213D] hover:text-[#FCA311] underline cursor-pointer"
+                >
+                  Select All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangePaymentMethods([])}
+                  className="text-slate-500 hover:text-rose-600 underline cursor-pointer"
+                >
+                  Clear
+                </button>
+              </>
+            )}
+          </div>
         </div>
 
         {isPaid ? (
@@ -195,12 +226,23 @@ export default function PaymentMethodsConfigFields({
             )}
           </div>
         ) : (
-          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 flex items-center gap-2">
-            <span>🎟️</span>
-            <span>
-              This event is set as <strong>Free (৳0)</strong>. Set a Ticket Price above{' '}
-              <strong>৳0</strong> to enable and customize bKash Online, Manual TrxID, or Cash in Gate.
-            </span>
+          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2">
+              <span>🎟️</span>
+              <span>
+                This event is set as <strong>Free (৳0)</strong>. Enter a Ticket Price above{' '}
+                <strong>৳0</strong> or switch to Paid Ticket to configure bKash Online, Manual TrxID, or Cash in Gate.
+              </span>
+            </div>
+            {onTicketPriceChange && (
+              <button
+                type="button"
+                onClick={() => onTicketPriceChange(100)}
+                className="px-3 py-1.5 bg-[#FCA311] hover:bg-[#e5920d] text-[#14213D] rounded-lg text-[11px] font-black transition cursor-pointer whitespace-nowrap self-start sm:self-auto"
+              >
+                Configure Paid Payment Options &rarr;
+              </button>
+            )}
           </div>
         )}
       </div>

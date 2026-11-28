@@ -167,12 +167,17 @@ export const getEvents = async (filters = {}, requestingUser = null) => {
 export const getApprovedEvents = getEvents;
 
 /**
- * List events created by a specific organizer or admin.
- * Attaches conflict detection flags (`hasConflict: true/false`).
+ * List events for organizer/admin management:
+ * - Organizers receive their own club events.
+ * - Admins receive all campus events so they can manage approvals & payment settings across clubs.
  * @param {string} creatorUid
+ * @param {object|null} [requestingUser=null]
  */
-export const getMyEvents = async (creatorUid) => {
-  const events = await eventRepository.findByCreator(creatorUid);
+export const getMyEvents = async (creatorUid, requestingUser = null) => {
+  const events =
+    requestingUser?.role === 'admin'
+      ? await eventRepository.findAll()
+      : await eventRepository.findByCreator(creatorUid);
   const activeEvents = await getAllActiveEvents();
   return attachConflictFlags(events, activeEvents);
 };
