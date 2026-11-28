@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Outlet, Navigate } from 'react-router-dom';
+import { Outlet, Navigate, useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar.jsx';
 import Navbar from './Navbar.jsx';
 import { useAuth } from '../../contexts/AuthContext.jsx';
@@ -80,9 +80,23 @@ export default function MainLayout() {
   }, []);
 
   const { isAuthenticated, user, loading } = useAuth();
+  const location = useLocation();
+  const hasStoredToken =
+    typeof window !== 'undefined' && Boolean(sessionStorage.getItem('token'));
 
-  if (!loading && isAuthenticated && user?.role === 'participant' && !isParticipantProfileComplete(user)) {
-    return <Navigate to="/onboarding" replace />;
+  if (loading && hasStoredToken) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-8 h-8 border-4 border-[#FCA311] border-t-transparent rounded-full animate-spin" />
+          <p className="text-sm text-slate-500">Verifying account profile...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!loading && isAuthenticated && !isParticipantProfileComplete(user)) {
+    return <Navigate to="/onboarding" state={{ from: location.pathname }} replace />;
   }
 
   return (

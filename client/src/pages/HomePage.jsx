@@ -8,11 +8,21 @@ export default function HomePage() {
   const { isAuthenticated, user, loading: authInitializing, logout, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
 
+  const hasStoredToken =
+    typeof window !== 'undefined' && Boolean(sessionStorage.getItem('token'));
   const needsOnboarding =
     !authInitializing && isAuthenticated && user && !isParticipantProfileComplete(user);
 
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState(null);
+
+  if (authInitializing && hasStoredToken) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#070E1E] text-white">
+        <div className="w-8 h-8 border-4 border-[#FCA311] border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
 
   if (needsOnboarding) {
     return <Navigate to="/onboarding" replace />;
@@ -24,8 +34,8 @@ export default function HomePage() {
       setAuthError(null);
       const res = await loginWithGoogle();
       const loggedUser = res?.user || user;
-      if (loggedUser?.role === 'participant' && !isParticipantProfileComplete(loggedUser)) {
-        navigate('/onboarding');
+      if (!isParticipantProfileComplete(loggedUser)) {
+        navigate('/onboarding', { replace: true });
       } else {
         navigate('/dashboard');
       }

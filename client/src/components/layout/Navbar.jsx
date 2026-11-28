@@ -15,8 +15,8 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen = true }) {
       setSignInLoading(true);
       const res = await loginWithGoogle();
       const loggedUser = res?.user || user;
-      if (loggedUser?.role === 'participant' && !isParticipantProfileComplete(loggedUser)) {
-        navigate('/onboarding');
+      if (!isParticipantProfileComplete(loggedUser)) {
+        navigate('/onboarding', { replace: true });
       } else {
         navigate('/dashboard');
       }

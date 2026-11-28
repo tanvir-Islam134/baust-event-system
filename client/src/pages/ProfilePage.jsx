@@ -375,10 +375,27 @@ export default function ProfilePage() {
 
   const handleStudentSubmit = async (e) => {
     e.preventDefault();
+    setProfileSuccessMsg(null);
+    setProfileErrorMsg(null);
+
+    if (
+      !studentForm.name?.trim() ||
+      !studentForm.department?.trim() ||
+      !studentForm.studentId?.trim() ||
+      !studentForm.mobileNumber?.trim() ||
+      !studentForm.batch?.trim() ||
+      !studentForm.section?.trim() ||
+      !String(studentForm.level || '').trim() ||
+      !String(studentForm.term || '').trim()
+    ) {
+      setProfileErrorMsg(
+        'Please keep all required student details filled out (Name, Department, Student ID, Mobile Number, Batch, Section, Level, and Term).'
+      );
+      return;
+    }
+
     try {
       setSavingProfile(true);
-      setProfileSuccessMsg(null);
-      setProfileErrorMsg(null);
 
       const payload = {
         name: studentForm.name ? studentForm.name.trim() : undefined,

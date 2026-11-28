@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import { AppError } from './errorHandler.js';
 import { userRepository } from '../repositories/user.repository.js';
+import { isUserProfileComplete } from '../services/user.service.js';
 
 const hasConfiguredFirebase = () =>
   Boolean(
@@ -51,6 +52,7 @@ export const createRequireAuth = (
           clubAffiliation: dbUser.clubAffiliation || null,
           organizerStatus: dbUser.organizerStatus || null,
           organizerRequestStatus: dbUser.organizerRequestStatus || null,
+          profileComplete: isUserProfileComplete(dbUser, dbUser.role),
         };
       }
 
@@ -109,6 +111,7 @@ export const optionalAuth = async (req, res, next) => {
           clubAffiliation: dbUser.clubAffiliation || null,
           organizerStatus: dbUser.organizerStatus || null,
           organizerRequestStatus: dbUser.organizerRequestStatus || null,
+          profileComplete: isUserProfileComplete(dbUser, dbUser.role),
         };
       }
     }

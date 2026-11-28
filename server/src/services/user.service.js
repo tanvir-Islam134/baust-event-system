@@ -180,6 +180,13 @@ export const submitOrganizerRequest = async (userId, data = {}) => {
     throw new AppError('Administrators already hold elevated management access', 400);
   }
 
+  if (!isUserProfileComplete(user, user.role)) {
+    throw new AppError(
+      'Please complete your student profile (Student ID, Department, Contact, Batch) before requesting organizer access.',
+      403
+    );
+  }
+
   if (user.role === 'organizer' && user.clubAffiliation === club.trim()) {
     throw new AppError(`User is already an approved organizer for '${club.trim()}'`, 400);
   }
