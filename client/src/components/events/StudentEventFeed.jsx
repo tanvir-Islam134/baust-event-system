@@ -1,15 +1,20 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../../contexts/AuthContext.jsx';
 import eventService from '../../services/eventService.js';
 import { isEventConcluded } from '../../utils/dateUtils.js';
+import EventPaymentConfigModal from './EventPaymentConfigModal.jsx';
 
 export default function StudentEventFeed({
   title = 'Student Event Feed',
   subtitle = 'Discover campus workshops, tech fests, athletic tournaments, and cultural galas hosted by BAUST student clubs.',
 }) {
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [editingPaymentEvent, setEditingPaymentEvent] = useState(null);
 
   // Search & Filter state
   const [searchTerm, setSearchTerm] = useState('');
@@ -470,29 +475,41 @@ export default function StudentEventFeed({
                     </div>
 
                     {/* View Details & Register Button */}
-                    <Link
-                      to={`/events/${event.id}`}
-                      className={`w-full py-2.5 px-4 font-bold rounded-xl text-xs sm:text-sm text-center shadow-md transition-all flex items-center justify-center gap-2 group/btn ${
-                        isPast
-                          ? 'bg-slate-700 hover:bg-slate-800 text-slate-200'
-                          : 'bg-[#14213D] hover:bg-black text-[#FCA311] border border-[#FCA311]/40 hover:border-[#FCA311] hover:shadow-lg'
-                      }`}
-                    >
-                      <span>{isPast ? 'View Event Details (Ended)' : 'View Details & Register'}</span>
-                      <svg
-                        className="w-4 h-4 transform group-hover/btn:translate-x-1 transition-transform"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
+                    <div className="flex flex-col gap-2">
+                      <Link
+                        to={`/events/${event.id}`}
+                        className={`w-full py-2.5 px-4 font-bold rounded-xl text-xs sm:text-sm text-center shadow-md transition-all flex items-center justify-center gap-2 group/btn ${
+                          isPast
+                            ? 'bg-slate-700 hover:bg-slate-800 text-slate-200'
+                            : 'bg-[#14213D] hover:bg-black text-[#FCA311] border border-[#FCA311]/40 hover:border-[#FCA311] hover:shadow-lg'
+                        }`}
                       >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth="2"
-                          d="M14 5l7 7m0 0l-7 7m7-7H3"
-                        />
-                      </svg>
-                    </Link>
+                        <span>{isPast ? 'View Event Details (Ended)' : 'View Details & Register'}</span>
+                        <svg
+                          className="w-4 h-4 transform group-hover/btn:translate-x-1 transition-transform"
+                          fill="none"
+                          stroke="currentColor"
+                          viewBox="0 0 24 24"
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth="2"
+                            d="M14 5l7 7m0 0l-7 7m7-7H3"
+                          />
+                        </svg>
+                      </Link>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => setEditingPaymentEvent(event)}
+                          className="w-full py-2 px-3 bg-amber-50 hover:bg-amber-100 text-[#14213D] border border-amber-200 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <span>💳</span>
+                          <span>Admin: Edit Payment Options</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -500,6 +517,20 @@ export default function StudentEventFeed({
           );
         })}
       </div>
+      )}
+
+      {/* Admin Payment Options Configuration Modal */}
+      {editingPaymentEvent && (
+        <EventPaymentConfigModal
+          event={editingPaymentEvent}
+          isAdmin={true}
+          onClose={() => setEditingPaymentEvent(null)}
+          onSaved={(updated) => {
+            setEvents((prev) =>
+              prev.map((ev) => (ev.id === editingPaymentEvent.id ? { ...ev, ...updated } : ev))
+            );
+          }}
+        />
       )}
     </div>
   );

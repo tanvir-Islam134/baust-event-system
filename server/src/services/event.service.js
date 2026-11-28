@@ -313,6 +313,43 @@ export const updateEvent = async (eventId, updateData, requestingUser) => {
 
   let payloadToUpdate = { ...validated };
 
+  if (validated.ticketPrice !== undefined && validated.fee === undefined) {
+    payloadToUpdate.fee = validated.ticketPrice;
+  } else if (validated.fee !== undefined && validated.ticketPrice === undefined) {
+    payloadToUpdate.ticketPrice = validated.fee;
+  }
+
+  const effectivePrice = Number(
+    payloadToUpdate.ticketPrice ??
+      payloadToUpdate.fee ??
+      existingEvent.ticketPrice ??
+      existingEvent.fee ??
+      0
+  );
+
+  if (validated.paymentMethods !== undefined) {
+    const dedupedMethods = Array.from(new Set(validated.paymentMethods));
+    if (effectivePrice > 0 && dedupedMethods.length === 0) {
+      throw new AppError(
+        'Please select at least one accepted payment method for paid events.',
+        400
+      );
+    }
+    payloadToUpdate.paymentMethods = effectivePrice <= 0 ? [] : dedupedMethods;
+    if (
+      effectivePrice <= 0 ||
+      (!dedupedMethods.includes('bkash') && !dedupedMethods.includes('bkash_gateway'))
+    ) {
+      payloadToUpdate.bkashNumber = null;
+    }
+  } else if (
+    effectivePrice <= 0 &&
+    (validated.ticketPrice !== undefined || validated.fee !== undefined)
+  ) {
+    payloadToUpdate.paymentMethods = [];
+    payloadToUpdate.bkashNumber = null;
+  }
+
   // Ensure organizer cannot reassign club
   if (!isAdmin && requestingUser?.role === 'organizer' && requestingUser?.clubAffiliation) {
     payloadToUpdate.clubName = requestingUser.clubAffiliation;
@@ -328,7 +365,7 @@ export const updateEvent = async (eventId, updateData, requestingUser) => {
       (validated.endTime && validated.endTime !== existingEvent.endTime) ||
       (validated.venue &&
         validated.venue.trim().toLowerCase() !== (existingEvent.venue || '').trim().toLowerCase()) ||
-      (validated.fee !== undefined && validated.fee !== existingEvent.fee)
+      (payloadToUpdate.fee !== undefined && payloadToUpdate.fee !== existingEvent.fee)
   );
 
   if (!isAdmin && existingEvent.status === 'approved' && isCriticalChange) {

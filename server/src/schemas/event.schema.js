@@ -116,7 +116,9 @@ export const CreateEventInputSchema = z
         ? Array.from(new Set(data.paymentMethods))
         : ALLOWED_PAYMENT_METHODS;
     const finalBkashNumber =
-      finalPrice > 0 && rawMethods.includes('bkash') && data.bkashNumber
+      finalPrice > 0 &&
+      (rawMethods.includes('bkash') || rawMethods.includes('bkash_gateway')) &&
+      data.bkashNumber
         ? data.bkashNumber.trim()
         : null;
     return {
@@ -143,12 +145,25 @@ export const CreateEventSchema = EventSchema.omit({
   updatedAt: true,
 });
 
-export const UpdateEventSchema = EventSchema.partial().omit({
-  registeredCount: true,
-  createdBy: true,
-  organizerId: true,
-  createdAt: true,
-});
+export const UpdateEventSchema = EventSchema.partial()
+  .omit({
+    registeredCount: true,
+    createdBy: true,
+    organizerId: true,
+    createdAt: true,
+  })
+  .extend({
+    ticketPrice: z.coerce.number().min(0, 'Ticket price cannot be negative').optional(),
+    fee: z.coerce.number().min(0, 'Fee cannot be negative').optional(),
+    paymentMethods: z.array(EventPaymentMethodEnum).optional(),
+    bkashNumber: z
+      .string()
+      .trim()
+      .max(30, 'bKash number must be under 30 characters')
+      .nullable()
+      .optional()
+      .transform((val) => (val && val.trim() ? val.trim() : null)),
+  });
 
 export const UpdateEventStatusSchema = z
   .object({

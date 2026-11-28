@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import eventService from '../../services/eventService.js';
+import EventPaymentConfigModal from '../events/EventPaymentConfigModal.jsx';
+import { getAllowedPaymentOptionDetails } from '../../utils/paymentOptions.js';
 
 export default function AdminEventReviewQueue({ onEventReviewed }) {
   const [pendingEvents, setPendingEvents] = useState([]);
@@ -11,6 +13,7 @@ export default function AdminEventReviewQueue({ onEventReviewed }) {
   // Decline Modal State
   const [decliningEvent, setDecliningEvent] = useState(null);
   const [declineReason, setDeclineReason] = useState('');
+  const [editingPaymentEvent, setEditingPaymentEvent] = useState(null);
 
   const fetchPendingEvents = useCallback(async () => {
     try {
@@ -223,10 +226,39 @@ export default function AdminEventReviewQueue({ onEventReviewed }) {
                       <span>Fee: {ticketPrice > 0 ? `৳${ticketPrice}` : 'Free'}</span>
                     </span>
                   </div>
+
+                  {ticketPrice > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      {getAllowedPaymentOptionDetails(event).map((opt) => (
+                        <span
+                          key={opt.id}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${opt.pillClass}`}
+                        >
+                          <span>{opt.icon}</span>
+                          <span>{opt.shortLabel}</span>
+                        </span>
+                      ))}
+                      {event.bkashNumber && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                          <span>📱</span>
+                          <span>bKash: {event.bkashNumber}</span>
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Decision Actions */}
-                <div className="flex items-center gap-2.5 pt-4 md:pt-0 border-t md:border-t-0 border-slate-100 flex-shrink-0 self-end md:self-center">
+                <div className="flex flex-wrap items-center gap-2.5 pt-4 md:pt-0 border-t md:border-t-0 border-slate-100 flex-shrink-0 self-end md:self-center">
+                  <button
+                    type="button"
+                    disabled={isProcessing}
+                    onClick={() => setEditingPaymentEvent(event)}
+                    className="px-3.5 py-2.5 bg-amber-50 hover:bg-amber-100 text-[#14213D] border border-amber-200 rounded-xl text-xs font-bold transition disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <span>💳</span>
+                    <span>Payments</span>
+                  </button>
                   <button
                     disabled={isProcessing}
                     onClick={() => handleApprove(event)}
@@ -308,6 +340,23 @@ export default function AdminEventReviewQueue({ onEventReviewed }) {
             </form>
           </div>
         </div>
+      )}
+      {/* Admin Payment Options Modal */}
+      {editingPaymentEvent && (
+        <EventPaymentConfigModal
+          event={editingPaymentEvent}
+          isAdmin={true}
+          onClose={() => setEditingPaymentEvent(null)}
+          onSaved={(updated) => {
+            setPendingEvents((prev) =>
+              prev.map((ev) => (ev.id === editingPaymentEvent.id ? { ...ev, ...updated } : ev))
+            );
+            setSuccessMsg(
+              `Updated payment options for "${editingPaymentEvent.title || editingPaymentEvent.eventName}".`
+            );
+            setTimeout(() => setSuccessMsg(null), 4000);
+          }}
+        />
       )}
     </div>
   );

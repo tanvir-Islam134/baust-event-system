@@ -8,6 +8,7 @@ import DigitalTicketModal from '../components/events/DigitalTicketModal.jsx';
 import LiveQRScannerModal from '../components/events/LiveQRScannerModal.jsx';
 import BkashCheckoutModal from '../components/payments/BkashCheckoutModal.jsx';
 import EventFeedbackSection from '../components/events/EventFeedbackSection.jsx';
+import EventPaymentConfigModal from '../components/events/EventPaymentConfigModal.jsx';
 import { isEventConcluded } from '../utils/dateUtils.js';
 import { getAllowedPaymentOptionDetails } from '../utils/paymentOptions.js';
 
@@ -32,6 +33,7 @@ export default function EventDetailsPage() {
   const [ticketDetails, setTicketDetails] = useState(null);
   const [loadingTicket, setLoadingTicket] = useState(false);
   const [showScannerModal, setShowScannerModal] = useState(false);
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
 
   // bKash PGW Checkout state
   const [showBkashModal, setShowBkashModal] = useState(false);
@@ -367,6 +369,32 @@ export default function EventDetailsPage() {
           >
             <span>📷</span>
             <span>Launch Gate Scanner</span>
+          </button>
+        </div>
+      )}
+
+      {/* Organizer / Admin Payment Configuration Shortcut */}
+      {canGateScan && (
+        <div className="bg-white border border-amber-200 rounded-2xl px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+          <div className="text-xs">
+            <span className="font-bold text-[#14213D]">
+              💳 Event Payment Configuration ({isFree ? 'Free Admission' : `৳${eventFee}`})
+            </span>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              {isFree
+                ? 'Currently free. Switch to paid and configure payment methods anytime.'
+                : `Enabled: ${allowedPaymentOptions.map((o) => o.label).join(', ')}${
+                    event.bkashNumber ? ` • bKash: ${event.bkashNumber}` : ''
+                  }`}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowPaymentModal(true)}
+            className="px-4 py-2 bg-amber-50 hover:bg-amber-100 text-[#14213D] border border-amber-300 rounded-xl text-xs font-extrabold transition flex items-center justify-center gap-1.5 cursor-pointer self-start sm:self-auto"
+          >
+            <span>⚙️</span>
+            <span>Edit Payment Options</span>
           </button>
         </div>
       )}
@@ -922,6 +950,20 @@ export default function EventDetailsPage() {
           onCheckInComplete={() => {
             fetchEvent();
             fetchUserRegistration();
+          }}
+        />
+      )}
+
+      {/* Organizer / Admin Payment Configuration Modal */}
+      {showPaymentModal && (
+        <EventPaymentConfigModal
+          event={event}
+          isAdmin={user?.role === 'admin'}
+          onClose={() => setShowPaymentModal(false)}
+          onSaved={() => {
+            fetchEvent();
+            setToastMessage('Event payment options updated!');
+            setTimeout(() => setToastMessage(null), 4000);
           }}
         />
       )}

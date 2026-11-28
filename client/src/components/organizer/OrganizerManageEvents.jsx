@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import eventService from '../../services/eventService.js';
 import LiveQRScannerModal from '../events/LiveQRScannerModal.jsx';
+import EventPaymentConfigModal from '../events/EventPaymentConfigModal.jsx';
 import { getAllowedPaymentOptionDetails } from '../../utils/paymentOptions.js';
 
 export default function OrganizerManageEvents({
@@ -19,6 +20,7 @@ export default function OrganizerManageEvents({
   const [decliningEvent, setDecliningEvent] = useState(null);
   const [declineReason, setDeclineReason] = useState('');
   const [scanningEvent, setScanningEvent] = useState(null);
+  const [editingPaymentEvent, setEditingPaymentEvent] = useState(null);
 
   const handleApprove = async (eventId) => {
     try {
@@ -401,52 +403,63 @@ export default function OrganizerManageEvents({
                     </div>
 
                     {/* Actions */}
-                    <div className="flex items-center justify-between gap-2 pt-1">
-                      {event.status === 'approved' ? (
-                        <div className="flex items-center gap-2 w-full">
-                          <Link
-                            to={`/events/${event.id}`}
-                            className="flex-1 text-center px-3 py-2 bg-slate-100 hover:bg-[#14213D] hover:text-[#FCA311] text-[#14213D] rounded-lg text-xs font-bold border border-[#E5E5E5] transition"
-                          >
-                            View Page &rarr;
-                          </Link>
-                          <button
-                            type="button"
-                            onClick={() => setScanningEvent(event)}
-                            className="px-3 py-2 bg-[#14213D] hover:bg-black text-[#FCA311] border border-[#FCA311]/40 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
-                            title="Launch Gate QR Scanner for this event"
-                          >
-                            <span>📷</span>
-                            <span>Scanner</span>
-                          </button>
-                        </div>
-                      ) : isAdmin && event.status === 'pending' ? (
-                        <div className="flex items-center gap-2 w-full">
-                          <button
-                            disabled={actionLoadingId === event.id}
-                            onClick={() => handleApprove(event.id)}
-                            className="flex-1 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-lg text-xs font-bold transition shadow-xs disabled:opacity-50"
-                          >
-                            Approve
-                          </button>
-                          <button
-                            disabled={actionLoadingId === event.id}
-                            onClick={() => {
-                              setDecliningEvent(event);
-                              setDeclineReason('');
-                            }}
-                            className="flex-1 py-1.5 bg-rose-50 hover:bg-rose-100 active:bg-rose-200 text-rose-700 border border-rose-200 rounded-lg text-xs font-bold transition disabled:opacity-50"
-                          >
-                            Decline
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="text-[11px] text-slate-400 italic">
-                          {event.status === 'pending'
-                            ? 'Awaiting review before public listing'
-                            : 'Updates require resubmission'}
-                        </span>
-                      )}
+                    <div className="flex flex-col gap-2 pt-1">
+                      <div className="flex items-center justify-between gap-2">
+                        {event.status === 'approved' ? (
+                          <div className="flex items-center gap-2 w-full">
+                            <Link
+                              to={`/events/${event.id}`}
+                              className="flex-1 text-center px-3 py-2 bg-slate-100 hover:bg-[#14213D] hover:text-[#FCA311] text-[#14213D] rounded-lg text-xs font-bold border border-[#E5E5E5] transition"
+                            >
+                              View Page &rarr;
+                            </Link>
+                            <button
+                              type="button"
+                              onClick={() => setScanningEvent(event)}
+                              className="px-3 py-2 bg-[#14213D] hover:bg-black text-[#FCA311] border border-[#FCA311]/40 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+                              title="Launch Gate QR Scanner for this event"
+                            >
+                              <span>📷</span>
+                              <span>Scanner</span>
+                            </button>
+                          </div>
+                        ) : isAdmin && event.status === 'pending' ? (
+                          <div className="flex items-center gap-2 w-full">
+                            <button
+                              disabled={actionLoadingId === event.id}
+                              onClick={() => handleApprove(event.id)}
+                              className="flex-1 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-lg text-xs font-bold transition shadow-xs disabled:opacity-50"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              disabled={actionLoadingId === event.id}
+                              onClick={() => {
+                                setDecliningEvent(event);
+                                setDeclineReason('');
+                              }}
+                              className="flex-1 py-1.5 bg-rose-50 hover:bg-rose-100 active:bg-rose-200 text-rose-700 border border-rose-200 rounded-lg text-xs font-bold transition disabled:opacity-50"
+                            >
+                              Decline
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-400 italic">
+                            {event.status === 'pending'
+                              ? 'Awaiting review before public listing'
+                              : 'Updates require resubmission'}
+                          </span>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setEditingPaymentEvent(event)}
+                        className="w-full px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-[#14213D] border border-amber-200 rounded-lg text-[11px] font-bold transition flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <span>💳</span>
+                        <span>Configure Payment Options</span>
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -499,6 +512,18 @@ export default function OrganizerManageEvents({
           event={scanningEvent}
           onClose={() => setScanningEvent(null)}
           onCheckInComplete={() => {
+            if (onRefresh) onRefresh();
+          }}
+        />
+      )}
+
+      {/* Payment Options Configuration Modal */}
+      {editingPaymentEvent && (
+        <EventPaymentConfigModal
+          event={editingPaymentEvent}
+          isAdmin={isAdmin}
+          onClose={() => setEditingPaymentEvent(null)}
+          onSaved={() => {
             if (onRefresh) onRefresh();
           }}
         />

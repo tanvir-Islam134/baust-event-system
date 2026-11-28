@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import eventService from '../services/eventService.js';
 import StudentEventFeed from '../components/events/StudentEventFeed.jsx';
+import EventPaymentConfigModal from '../components/events/EventPaymentConfigModal.jsx';
+import { getAllowedPaymentOptionDetails } from '../utils/paymentOptions.js';
 
 export default function EventsPage() {
   const { user } = useAuth();
@@ -21,6 +23,7 @@ export default function EventsPage() {
   const [rejectingEvent, setRejectingEvent] = useState(null);
   const [rejectionReason, setRejectionReason] = useState('');
   const [processingStatus, setProcessingStatus] = useState(false);
+  const [editingPaymentEvent, setEditingPaymentEvent] = useState(null);
 
   const fetchPendingEvents = useCallback(async () => {
     if (!isAdmin) return;
@@ -228,10 +231,37 @@ export default function EventsPage() {
                           : `৳ ${event.ticketPrice || event.fee}`}
                       </span>
                     </div>
+
+                    {Number(event.ticketPrice || event.fee) > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        {getAllowedPaymentOptionDetails(event).map((opt) => (
+                          <span
+                            key={opt.id}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${opt.pillClass}`}
+                          >
+                            <span>{opt.icon}</span>
+                            <span>{opt.shortLabel}</span>
+                          </span>
+                        ))}
+                        {event.bkashNumber && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                            📱 bKash: {event.bkashNumber}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* Admin Actions */}
-                  <div className="flex items-center gap-3 pt-3 md:pt-0 border-t md:border-t-0 border-slate-100 flex-shrink-0">
+                  <div className="flex flex-wrap items-center gap-2.5 pt-3 md:pt-0 border-t md:border-t-0 border-slate-100 flex-shrink-0">
+                    <button
+                      type="button"
+                      disabled={processingStatus}
+                      onClick={() => setEditingPaymentEvent(event)}
+                      className="px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-[#14213D] border border-amber-200 rounded-lg text-xs font-bold transition disabled:opacity-50 cursor-pointer"
+                    >
+                      💳 Payment Options
+                    </button>
                     <button
                       disabled={processingStatus}
                       onClick={() => handleApproveEvent(event.id)}
@@ -309,6 +339,18 @@ export default function EventsPage() {
             </form>
           </div>
         </div>
+      )}
+      {/* Admin Payment Options Configuration Modal */}
+      {editingPaymentEvent && (
+        <EventPaymentConfigModal
+          event={editingPaymentEvent}
+          isAdmin={true}
+          onClose={() => setEditingPaymentEvent(null)}
+          onSaved={async () => {
+            showToast('Updated event payment options and account details!');
+            await fetchPendingEvents();
+          }}
+        />
       )}
     </div>
   );
