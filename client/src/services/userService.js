@@ -31,6 +31,14 @@ export const userService = {
   },
 
   /**
+   * Withdraw / cancel the authenticated participant's pending organizer request.
+   */
+  withdrawOrganizerRequest: async () => {
+    const response = await api.delete('/users/me/request-organizer');
+    return response.data?.data || response.data;
+  },
+
+  /**
    * Dismiss and acknowledge an organizer application rejection notice.
    */
   dismissRejectionNotice: async () => {

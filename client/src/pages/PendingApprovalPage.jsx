@@ -4,9 +4,11 @@ import { useAuth } from '../contexts/AuthContext.jsx';
 import userService from '../services/userService.js';
 
 export default function PendingApprovalPage() {
-  const { user, isAuthenticated, loading, logout, refreshUser } = useAuth();
+  const { user, isAuthenticated, loading, logout, refreshUser, setUser } = useAuth();
   const navigate = useNavigate();
   const [checking, setChecking] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
+  const [confirmWithdraw, setConfirmWithdraw] = useState(false);
   const [statusMessage, setStatusMessage] = useState(null);
 
   const isPending =
@@ -112,6 +114,29 @@ export default function PendingApprovalPage() {
       });
     } finally {
       setChecking(false);
+    }
+  };
+
+  const handleWithdrawRequest = async () => {
+    try {
+      setWithdrawing(true);
+      setStatusMessage(null);
+      const updated = await userService.withdrawOrganizerRequest();
+      if (setUser && updated) setUser(updated);
+      if (refreshUser) await refreshUser();
+      navigate('/dashboard', { replace: true });
+    } catch (err) {
+      setStatusMessage({
+        type: 'error',
+        text:
+          err.response?.data?.error?.message ||
+          err.response?.data?.message ||
+          err.message ||
+          'Failed to withdraw organizer request. Please try again.',
+      });
+      setConfirmWithdraw(false);
+    } finally {
+      setWithdrawing(false);
     }
   };
 
@@ -329,8 +354,8 @@ export default function PendingApprovalPage() {
               <>
                 <button
                   onClick={handleCheckStatus}
-                  disabled={checking}
-                  className="w-full py-2.5 px-4 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-sm font-semibold shadow-sm hover:shadow transition disabled:opacity-50 flex items-center justify-center gap-2"
+                  disabled={checking || withdrawing}
+                  className="w-full py-2.5 px-4 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-sm font-semibold shadow-sm hover:shadow transition disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {checking ? (
                     <>
@@ -352,9 +377,46 @@ export default function PendingApprovalPage() {
                   )}
                 </button>
 
+                {!confirmWithdraw ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmWithdraw(true)}
+                    disabled={checking || withdrawing}
+                    className="w-full py-2.5 px-4 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-sm font-semibold transition disabled:opacity-50 cursor-pointer"
+                  >
+                    Withdraw / Cancel Organizer Request
+                  </button>
+                ) : (
+                  <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 space-y-2.5">
+                    <p className="text-xs font-semibold text-rose-900 text-center">
+                      Cancel your pending organizer request for{' '}
+                      <strong>{user.clubAffiliation || 'this club'}</strong> and return to your Student Dashboard?
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmWithdraw(false)}
+                        disabled={withdrawing}
+                        className="flex-1 py-2 px-3 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 rounded-lg text-xs font-semibold transition cursor-pointer"
+                      >
+                        Keep Request
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleWithdrawRequest}
+                        disabled={withdrawing}
+                        className="flex-1 py-2 px-3 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold transition disabled:opacity-50 cursor-pointer"
+                      >
+                        {withdrawing ? 'Withdrawing...' : 'Confirm Withdraw'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 <button
                   onClick={handleLogout}
-                  className="w-full py-2.5 px-4 border border-slate-300 hover:bg-slate-100 text-slate-700 rounded-xl text-sm font-medium transition"
+                  disabled={withdrawing}
+                  className="w-full py-2.5 px-4 border border-slate-300 hover:bg-slate-100 text-slate-700 rounded-xl text-sm font-medium transition cursor-pointer"
                 >
                   Logout
                 </button>

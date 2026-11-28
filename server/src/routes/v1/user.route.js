@@ -35,8 +35,14 @@ router.post(
 // POST /api/v1/users/me/request-organizer - Backwards-compatible alias
 router.post(
   '/me/request-organizer',
+  validate(RequestOrganizerSchema),
   userController.requestOrganizer
 );
+
+// DELETE /api/v1/users/me/request-organizer (+ POST withdraw aliases) - Withdraw pending organizer request
+router.delete('/me/request-organizer', userController.withdrawOrganizerRequest);
+router.post('/me/withdraw-organizer', userController.withdrawOrganizerRequest);
+router.post('/withdraw-organizer', userController.withdrawOrganizerRequest);
 
 // GET /api/v1/users/organizer-requests - Fetches all users where organizerRequestStatus === 'pending' (Admin only)
 router.get(

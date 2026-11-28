@@ -103,6 +103,57 @@ export const requestOrganizer = async (req, res, next) => {
 };
 
 /**
+ * DELETE /api/v1/users/me/request-organizer
+ * POST /api/v1/users/me/withdraw-organizer & POST /api/v1/users/withdraw-organizer
+ * Participant action: Withdraw a pending organizer request and clear applicant queue metadata.
+ */
+export const withdrawOrganizerRequest = async (req, res, next) => {
+  try {
+    const { user: updatedUser, previousClub } = await userService.withdrawOrganizerRequest(req.user.uid);
+
+    // Clear unread pending admin notification(s) for this withdrawn application
+    try {
+      await notifService.markOrganizerRequestsAsRead(req.user.uid);
+    } catch (readErr) {
+      console.warn('[UserController] withdrawOrganizer markOrganizerRequestsAsRead warning:', readErr.message);
+    }
+
+    const io = req.app?.get?.('io');
+    if (io) {
+      try {
+        io.to('admin_room').emit('organizer_request_processed', {
+          userId: req.user.uid,
+          status: 'withdrawn',
+          clubAffiliation: previousClub,
+        });
+      } catch (ioErr) {
+        console.warn('[UserController] withdrawOrganizer socket warning:', ioErr.message);
+      }
+    }
+
+    let freshToken = null;
+    try {
+      const authData = authService.generateAuthResponse(updatedUser, req.user.uid, 'participant');
+      freshToken = authData?.token || null;
+      if (freshToken) {
+        res.setHeader('X-Refreshed-Token', freshToken);
+      }
+    } catch {
+      // ignore if JWT_SECRET unset in isolated unit tests
+    }
+
+    res.status(200).json({
+      success: true,
+      message: 'Organizer account request withdrawn successfully.',
+      data: updatedUser,
+      ...(freshToken ? { token: freshToken } : {}),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
  * GET /api/v1/users/organizer-requests
  * Admin only: Fetch all users where organizerRequestStatus === 'pending'.
  */

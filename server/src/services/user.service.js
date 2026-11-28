@@ -230,6 +230,44 @@ export const submitOrganizerRequest = async (userId, data = {}) => {
 };
 
 /**
+ * Participant action: Withdraw/cancel a currently pending organizer request.
+ * Resets organizer request state back to 'none' while preserving student cohort details.
+ * @param {string} userId - Firebase UID
+ */
+export const withdrawOrganizerRequest = async (userId) => {
+  const user = await userRepository.findById(userId);
+  if (!user) {
+    throw new AppError('User account not found', 404);
+  }
+
+  if (user.role === 'organizer' || user.role === 'admin') {
+    throw new AppError('Cannot withdraw request because your account already holds elevated privileges.', 400);
+  }
+
+  const currentStatus = user.organizerRequestStatus || user.organizerStatus || 'none';
+  if (currentStatus !== 'pending') {
+    throw new AppError('You do not have a pending organizer request to withdraw.', 400);
+  }
+
+  const previousClub = user.clubAffiliation || user.organizerApplicationDetails?.clubAffiliation || null;
+
+  const updated = await userRepository.update(userId, {
+    role: 'participant',
+    organizerRequestStatus: 'none',
+    organizerStatus: 'none',
+    organizerRejectionReason: null,
+    clubAffiliation: null,
+    organizerApplicationDetails: null,
+    updatedAt: new Date(),
+  });
+
+  return {
+    user: formatUserResponse(updated, 'participant'),
+    previousClub,
+  };
+};
+
+/**
  * Backwards-compatible alias for requestOrganizerAccess.
  * @param {string} userId - Firebase UID
  * @param {string} [clubAffiliation]

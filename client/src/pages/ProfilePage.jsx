@@ -142,6 +142,7 @@ export default function ProfilePage() {
     reason: '',
   });
   const [requestingOrganizer, setRequestingOrganizer] = useState(false);
+  const [withdrawingOrganizer, setWithdrawingOrganizer] = useState(false);
   const [organizerMsg, setOrganizerMsg] = useState(null);
   const [organizerErrorMsg, setOrganizerErrorMsg] = useState(null);
   const [showOrganizerForm, setShowOrganizerForm] = useState(false);
@@ -548,6 +549,33 @@ export default function ProfilePage() {
     }
   };
 
+  const handleWithdrawOrganizerRequest = async () => {
+    const confirmed = window.confirm(
+      `Withdraw your pending Organizer request for "${user?.clubAffiliation || organizerAppForm.clubAffiliation || 'this club'}"?`
+    );
+    if (!confirmed) return;
+
+    try {
+      setWithdrawingOrganizer(true);
+      setOrganizerMsg(null);
+      setOrganizerErrorMsg(null);
+      const updated = await userService.withdrawOrganizerRequest();
+      if (setUser && updated) setUser(updated);
+      if (refreshUser) await refreshUser();
+      setShowOrganizerForm(false);
+      setOrganizerMsg('Your pending organizer request has been withdrawn. You can apply again anytime.');
+    } catch (err) {
+      setOrganizerErrorMsg(
+        err.response?.data?.error?.message ||
+          err.response?.data?.message ||
+          err.message ||
+          'Failed to withdraw organizer request'
+      );
+    } finally {
+      setWithdrawingOrganizer(false);
+    }
+  };
+
   const handleDeleteAccount = async () => {
     const confirmed = window.confirm(
       'Are you sure? All your data will be permanently deleted and this cannot be undone.'
@@ -902,6 +930,26 @@ export default function ProfilePage() {
                   </div>
                 )}
               </div>
+
+              {organizerErrorMsg && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 text-xs font-medium">
+                  {organizerErrorMsg}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-amber-200/70">
+                <span className="text-[11px] text-amber-800 font-medium">
+                  Changed your mind or applied to the wrong club? You can withdraw this request anytime before review.
+                </span>
+                <button
+                  type="button"
+                  onClick={handleWithdrawOrganizerRequest}
+                  disabled={withdrawingOrganizer}
+                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-xs transition disabled:opacity-50 cursor-pointer"
+                >
+                  {withdrawingOrganizer ? 'Withdrawing...' : 'Withdraw / Cancel Request'}
+                </button>
+              </div>
             </div>
           )}
 
@@ -938,6 +986,19 @@ export default function ProfilePage() {
               <p className="text-slate-600 text-[11px] pt-1">
                 You remain active as a Student Participant. You may submit a new application with updated details below.
               </p>
+            </div>
+          )}
+
+          {organizerMsg && !showOrganizerForm && (
+            <div className="mb-4 p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 text-xs font-semibold flex items-center justify-between gap-2">
+              <span>✓ {organizerMsg}</span>
+              <button
+                type="button"
+                onClick={() => setOrganizerMsg(null)}
+                className="text-emerald-700 hover:text-emerald-900 cursor-pointer"
+              >
+                ✕
+              </button>
             </div>
           )}
 
