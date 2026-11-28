@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+export const ALLOWED_PAYMENT_METHODS = ['bkash_gateway', 'bkash', 'cash'];
+export const EventPaymentMethodEnum = z.enum(ALLOWED_PAYMENT_METHODS);
+
 export const EventStatusEnum = z.enum(['pending', 'approved', 'declined', 'rejected', 'completed']);
 
 export const EventItemsSchema = z.object({
@@ -32,6 +35,8 @@ export const EventSchema = z.object({
   registeredCount: z.number().int().min(0).default(0),
   ticketPrice: z.number().min(0).default(0),
   fee: z.number().min(0).default(0),
+  paymentMethods: z.array(EventPaymentMethodEnum).default(ALLOWED_PAYMENT_METHODS),
+  bkashNumber: z.string().trim().max(30).nullable().optional().default(null),
   items: EventItemsSchema.default({ food: false, tshirt: false }),
   status: EventStatusEnum.default('pending'),
   createdBy: z.string().min(1, 'Creator UID is required'),
@@ -61,6 +66,14 @@ export const CreateEventInputSchema = z
     capacity: z.coerce.number().int().min(1, 'Capacity must be at least 1').default(100),
     ticketPrice: z.coerce.number().min(0, 'Ticket price cannot be negative').optional(),
     fee: z.coerce.number().min(0, 'Fee cannot be negative').optional(),
+    paymentMethods: z.array(EventPaymentMethodEnum).optional(),
+    bkashNumber: z
+      .string()
+      .trim()
+      .max(30, 'bKash number must be under 30 characters')
+      .nullable()
+      .optional()
+      .transform((val) => (val && val.trim() ? val.trim() : null)),
     items: EventItemsSchema.default({ food: false, tshirt: false }),
     clubName: z.string().trim().nullable().optional(),
     clubId: z.string().trim().nullable().optional(),
@@ -75,6 +88,20 @@ export const CreateEventInputSchema = z
     message: 'Event Time is required',
     path: ['time'],
   })
+  .refine(
+    (data) => {
+      const price =
+        data.ticketPrice !== undefined ? data.ticketPrice : data.fee !== undefined ? data.fee : 0;
+      if (price > 0 && Array.isArray(data.paymentMethods) && data.paymentMethods.length === 0) {
+        return false;
+      }
+      return true;
+    },
+    {
+      message: 'Please select at least one accepted payment method for paid events',
+      path: ['paymentMethods'],
+    }
+  )
   .transform((data) => {
     const finalTitle = (data.title || data.eventName || '').trim();
     const finalTime = (data.time || data.startTime || '').trim();
@@ -82,6 +109,16 @@ export const CreateEventInputSchema = z
     const finalCategory = (data.category || data.type || 'General').trim();
     const finalPrice =
       data.ticketPrice !== undefined ? data.ticketPrice : data.fee !== undefined ? data.fee : 0;
+    const rawMethods =
+      finalPrice <= 0
+        ? []
+        : Array.isArray(data.paymentMethods)
+        ? Array.from(new Set(data.paymentMethods))
+        : ALLOWED_PAYMENT_METHODS;
+    const finalBkashNumber =
+      finalPrice > 0 && rawMethods.includes('bkash') && data.bkashNumber
+        ? data.bkashNumber.trim()
+        : null;
     return {
       ...data,
       title: finalTitle,
@@ -93,6 +130,8 @@ export const CreateEventInputSchema = z
       endTime: data.endTime || '',
       ticketPrice: finalPrice,
       fee: finalPrice,
+      paymentMethods: rawMethods,
+      bkashNumber: finalBkashNumber,
     };
   });
 

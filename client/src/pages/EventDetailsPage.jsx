@@ -9,6 +9,7 @@ import LiveQRScannerModal from '../components/events/LiveQRScannerModal.jsx';
 import BkashCheckoutModal from '../components/payments/BkashCheckoutModal.jsx';
 import EventFeedbackSection from '../components/events/EventFeedbackSection.jsx';
 import { isEventConcluded } from '../utils/dateUtils.js';
+import { getAllowedPaymentOptionDetails } from '../utils/paymentOptions.js';
 
 export default function EventDetailsPage() {
   const { id } = useParams();
@@ -84,6 +85,18 @@ export default function EventDetailsPage() {
     fetchUserRegistration();
   }, [fetchEvent, fetchUserRegistration]);
 
+  useEffect(() => {
+    if (!event) return;
+    const allowedIds = getAllowedPaymentOptionDetails(event).map((opt) => opt.id);
+    if (allowedIds.length > 0) {
+      setFormData((prev) =>
+        allowedIds.includes(prev.paymentMethod)
+          ? prev
+          : { ...prev, paymentMethod: allowedIds[0], trxId: '' }
+      );
+    }
+  }, [event]);
+
   const handleOpenTicket = async (regObj) => {
     try {
       setLoadingTicket(true);
@@ -130,8 +143,19 @@ export default function EventDetailsPage() {
       setRegistering(true);
       setRegError(null);
 
+      const allowedIds = getAllowedPaymentOptionDetails(event).map((opt) => opt.id);
+      const chosenPaymentMethod = isFree
+        ? 'cash'
+        : allowedIds.includes(formData.paymentMethod)
+        ? formData.paymentMethod
+        : allowedIds[0];
+
+      if (!isFree && (!chosenPaymentMethod || !allowedIds.includes(chosenPaymentMethod))) {
+        throw new Error('No valid payment method is enabled for this event.');
+      }
+
       // Handle Instant bKash Payment Gateway for paid events
-      if (!isFree && formData.paymentMethod === 'bkash_gateway') {
+      if (!isFree && chosenPaymentMethod === 'bkash_gateway') {
         const checkoutPayload = {
           eventId: id,
           tshirtSize: event.items?.tshirt ? formData.tshirtSize : null,
@@ -161,7 +185,7 @@ export default function EventDetailsPage() {
         return;
       }
 
-      if (!isFree && formData.paymentMethod === 'bkash') {
+      if (!isFree && chosenPaymentMethod === 'bkash') {
         const cleanedTrx = formData.trxId.trim().toUpperCase();
         if (cleanedTrx.length < 4) {
           throw new Error('Please enter a valid bKash Transaction ID (TrxID, at least 4 characters).');
@@ -172,8 +196,8 @@ export default function EventDetailsPage() {
         eventId: id,
         tshirtSize: event.items?.tshirt ? formData.tshirtSize : null,
         foodType: event.items?.food ? formData.foodType : null,
-        paymentMethod: formData.paymentMethod === 'bkash_gateway' ? 'cash' : formData.paymentMethod,
-        trxId: formData.paymentMethod === 'bkash' ? formData.trxId.trim().toUpperCase() : null,
+        paymentMethod: chosenPaymentMethod === 'bkash_gateway' ? 'cash' : chosenPaymentMethod,
+        trxId: chosenPaymentMethod === 'bkash' ? formData.trxId.trim().toUpperCase() : null,
       };
 
       if (!user) {
@@ -264,6 +288,11 @@ export default function EventDetailsPage() {
   const capacityPercent = Math.min(100, Math.round((regCount / capacity) * 100));
   const eventFee = Number(event.ticketPrice ?? event.fee ?? 0) || 0;
   const isFree = eventFee === 0;
+  const allowedPaymentOptions = getAllowedPaymentOptionDetails(event);
+  const allowedPaymentIds = allowedPaymentOptions.map((opt) => opt.id);
+  const effectivePaymentMethod = allowedPaymentIds.includes(formData.paymentMethod)
+    ? formData.paymentMethod
+    : allowedPaymentIds[0] || 'cash';
   const isPastEvent = isEventConcluded(event);
   const hasActiveRegistration =
     Boolean(myRegistration) &&
@@ -486,6 +515,25 @@ export default function EventDetailsPage() {
 
           {/* Capacity Section */}
           <div className="bg-slate-50 border border-slate-200 rounded-xl p-6">
+            {!isFree && allowedPaymentOptions.length > 0 && (
+              <div className="mb-4 pb-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Accepted Payment Methods
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {allowedPaymentOptions.map((opt) => (
+                    <span
+                      key={opt.id}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border ${opt.pillClass}`}
+                    >
+                      <span>{opt.icon}</span>
+                      <span>{opt.label}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-3">
               <div>
                 <h4 className="text-base font-bold text-slate-800">Registration Capacity</h4>
@@ -709,99 +757,61 @@ export default function EventDetailsPage() {
                 </div>
               )}
 
-              {/* Payment Method (for paid events only) */}
+              {/* Payment Method (only shows organizer-selected options for paid events) */}
               {!isFree && (
                 <div className="space-y-2">
                   <label className="block text-xs font-semibold text-slate-700">
                     Select Payment Method *
                   </label>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    {/* Option 1: bKash PGW Gateway (Instant) */}
-                    <label
-                      className={`relative flex flex-col p-3 rounded-xl border text-xs cursor-pointer transition ${
-                        formData.paymentMethod === 'bkash_gateway'
-                          ? 'border-[#E2136E] bg-pink-50/80 text-pink-900 shadow-sm ring-2 ring-[#E2136E]'
-                          : 'border-slate-200 hover:bg-slate-50 text-slate-700'
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="paymentMethod"
-                        value="bkash_gateway"
-                        checked={formData.paymentMethod === 'bkash_gateway'}
-                        onChange={handleInputChange}
-                        className="hidden"
-                      />
-                      <div className="flex items-center justify-between">
-                        <span className="font-black text-[#E2136E] flex items-center gap-1.5">
-                          <span>📱</span>
-                          <span>bKash Online</span>
-                        </span>
-                        <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-[#E2136E] text-white">
-                          Instant
-                        </span>
-                      </div>
-                      <span className="text-[10px] text-slate-500 mt-1">
-                        Auto-approved pass via bKash Checkout
-                      </span>
-                    </label>
-
-                    {/* Option 2: bKash Manual TrxID */}
-                    <label
-                      className={`relative flex flex-col p-3 rounded-xl border text-xs cursor-pointer transition ${
-                        formData.paymentMethod === 'bkash'
-                          ? 'border-pink-500 bg-pink-50/50 text-pink-900 shadow-sm ring-1 ring-pink-500'
-                          : 'border-slate-200 hover:bg-slate-50 text-slate-700'
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="paymentMethod"
-                        value="bkash"
-                        checked={formData.paymentMethod === 'bkash'}
-                        onChange={handleInputChange}
-                        className="hidden"
-                      />
-                      <span className="font-bold text-slate-800 flex items-center gap-1.5">
-                        <span>📝</span>
-                        <span>Manual TrxID</span>
-                      </span>
-                      <span className="text-[10px] text-slate-500 mt-1">
-                        Send Money & submit transaction ID
-                      </span>
-                    </label>
-
-                    {/* Option 3: Cash on Arrival */}
-                    <label
-                      className={`relative flex flex-col p-3 rounded-xl border text-xs cursor-pointer transition ${
-                        formData.paymentMethod === 'cash'
-                          ? 'border-[#14213D] bg-slate-100 text-[#14213D] shadow-sm ring-1 ring-[#14213D]'
-                          : 'border-slate-200 hover:bg-slate-50 text-slate-700'
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="paymentMethod"
-                        value="cash"
-                        checked={formData.paymentMethod === 'cash'}
-                        onChange={handleInputChange}
-                        className="hidden"
-                      />
-                      <span className="font-bold text-slate-800 flex items-center gap-1.5">
-                        <span>💵</span>
-                        <span>Cash at Gate</span>
-                      </span>
-                      <span className="text-[10px] text-slate-500 mt-1">
-                        Pay in cash upon physical arrival
-                      </span>
-                    </label>
+                  <div
+                    className={`grid grid-cols-1 gap-2.5 ${
+                      allowedPaymentOptions.length === 1
+                        ? ''
+                        : allowedPaymentOptions.length === 2
+                        ? 'sm:grid-cols-2'
+                        : 'sm:grid-cols-3'
+                    }`}
+                  >
+                    {allowedPaymentOptions.map((opt) => {
+                      const isSelected = effectivePaymentMethod === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            setFormData((prev) => ({ ...prev, paymentMethod: opt.id }))
+                          }
+                          aria-pressed={isSelected}
+                          className={`relative text-left flex flex-col p-3 rounded-xl border text-xs cursor-pointer transition ${
+                            isSelected
+                              ? opt.activeCardClass
+                              : 'border-slate-200 hover:bg-slate-50 text-slate-700'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className={`flex items-center gap-1.5 ${opt.titleClass}`}>
+                              <span>{opt.icon}</span>
+                              <span>{opt.label}</span>
+                            </span>
+                            {opt.id === 'bkash_gateway' && (
+                              <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-[#E2136E] text-white">
+                                {opt.badge}
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[10px] text-slate-500 mt-1">
+                            {opt.description}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}
 
               {/* bKash Gateway Info Banner */}
-              {!isFree && formData.paymentMethod === 'bkash_gateway' && (
+              {!isFree && effectivePaymentMethod === 'bkash_gateway' && (
                 <div className="p-3 rounded-xl bg-pink-50/90 border border-pink-200 text-xs text-pink-900 flex items-start gap-2.5 animate-fade-in">
                   <span className="text-base flex-shrink-0">⚡</span>
                   <div>
@@ -814,7 +824,7 @@ export default function EventDetailsPage() {
               )}
 
               {/* bKash Transaction ID (for manual bKash) */}
-              {!isFree && formData.paymentMethod === 'bkash' && (
+              {!isFree && effectivePaymentMethod === 'bkash' && (
                 <div className="p-3 bg-pink-50/60 border border-pink-200 rounded-lg space-y-2 animate-fade-in">
                   <label className="block text-xs font-semibold text-pink-900">
                     bKash Transaction ID (TrxID) *
@@ -829,7 +839,8 @@ export default function EventDetailsPage() {
                     className="w-full px-3 py-1.5 border border-pink-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-500 uppercase font-mono"
                   />
                   <p className="text-[11px] text-pink-800">
-                    Send fee (৳ {eventFee}) to merchant bKash number 01700-000000 and enter the TrxID. Requires organizer review.
+                    Send fee (৳ {eventFee}) to merchant bKash number{' '}
+                    <strong>{event.bkashNumber || '01700-000000'}</strong> and enter the TrxID. Requires organizer review.
                   </p>
                 </div>
               )}
@@ -847,14 +858,14 @@ export default function EventDetailsPage() {
                   type="submit"
                   disabled={registering}
                   className={`px-5 py-2 rounded-lg text-sm font-black shadow-md transition disabled:opacity-50 flex items-center gap-1.5 cursor-pointer ${
-                    !isFree && formData.paymentMethod === 'bkash_gateway'
+                    !isFree && effectivePaymentMethod === 'bkash_gateway'
                       ? 'bg-[#E2136E] hover:bg-[#c70f5e] text-white shadow-[#E2136E]/20'
                       : 'bg-[#FCA311] hover:bg-[#e5920d] text-[#14213D] shadow-[#FCA311]/20'
                   }`}
                 >
                   {registering ? (
                     'Processing...'
-                  ) : !isFree && formData.paymentMethod === 'bkash_gateway' ? (
+                  ) : !isFree && effectivePaymentMethod === 'bkash_gateway' ? (
                     <>
                       <span>Pay ৳ {eventFee} with bKash</span>
                       <span>&rarr;</span>

@@ -132,7 +132,8 @@ export const createRegistration = async (authUserId, rawData) => {
       error.message.includes('capacity') ||
       error.message.includes('Duplicate registration') ||
       error.message.includes('not open for registration') ||
-      error.message.includes('past events')
+      error.message.includes('past events') ||
+      error.message.includes('not enabled for this event')
     ) {
       throw new AppError(error.message, 400);
     }

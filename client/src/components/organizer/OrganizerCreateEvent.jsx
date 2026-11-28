@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import eventService from '../../services/eventService.js';
 import { BAUST_CLUBS } from '../ClubOrganizersDirectory.jsx';
+import { PAYMENT_METHOD_OPTIONS, DEFAULT_PAYMENT_METHODS } from '../../utils/paymentOptions.js';
 
 export default function OrganizerCreateEvent({ onEventCreated, onCancel }) {
   const { user } = useAuth();
@@ -29,6 +30,8 @@ export default function OrganizerCreateEvent({ onEventCreated, onCancel }) {
     venue: '',
     ticketPrice: 0,
     capacity: 100,
+    paymentMethods: [...DEFAULT_PAYMENT_METHODS],
+    bkashNumber: '',
     items: {
       food: false,
       tshirt: false,
@@ -66,8 +69,36 @@ export default function OrganizerCreateEvent({ onEventCreated, onCancel }) {
     if (fieldErrors[name]) {
       setFieldErrors((prev) => ({ ...prev, [name]: null }));
     }
+    if (name === 'ticketPrice' && fieldErrors.paymentMethods) {
+      setFieldErrors((prev) => ({ ...prev, paymentMethods: null }));
+    }
     if (generalError) {
       setGeneralError(null);
+    }
+  };
+
+  const handleTogglePaymentMethod = (methodId) => {
+    setFormData((prev) => {
+      const current = Array.isArray(prev.paymentMethods) ? prev.paymentMethods : [];
+      const exists = current.includes(methodId);
+      const updated = exists ? current.filter((m) => m !== methodId) : [...current, methodId];
+      return {
+        ...prev,
+        paymentMethods: updated,
+      };
+    });
+    if (fieldErrors.paymentMethods) {
+      setFieldErrors((prev) => ({ ...prev, paymentMethods: null }));
+    }
+    if (generalError) {
+      setGeneralError(null);
+    }
+  };
+
+  const handleSetAllPaymentMethods = (methods) => {
+    setFormData((prev) => ({ ...prev, paymentMethods: [...methods] }));
+    if (fieldErrors.paymentMethods) {
+      setFieldErrors((prev) => ({ ...prev, paymentMethods: null }));
     }
   };
 
@@ -95,6 +126,13 @@ export default function OrganizerCreateEvent({ onEventCreated, onCancel }) {
     }
     if (formData.ticketPrice === '' || formData.ticketPrice < 0) {
       errors.ticketPrice = 'Ticket price cannot be negative';
+    }
+    if (
+      Number(formData.ticketPrice) > 0 &&
+      (!Array.isArray(formData.paymentMethods) || formData.paymentMethods.length === 0)
+    ) {
+      errors.paymentMethods =
+        'Please select at least one accepted payment method for this paid event.';
     }
     if (formData.capacity !== '' && formData.capacity < 1) {
       errors.capacity = 'Capacity must be at least 1';
@@ -128,6 +166,14 @@ export default function OrganizerCreateEvent({ onEventCreated, onCancel }) {
 
     try {
       setSubmitting(true);
+      const numericPrice = Number(formData.ticketPrice) || 0;
+      const isPaidEvent = numericPrice > 0;
+      const selectedMethods = isPaidEvent
+        ? Array.isArray(formData.paymentMethods)
+          ? formData.paymentMethods
+          : []
+        : [];
+
       const payload = {
         title: formData.title.trim(),
         eventName: formData.title.trim(),
@@ -139,8 +185,13 @@ export default function OrganizerCreateEvent({ onEventCreated, onCancel }) {
         startTime: formData.time.trim(),
         endTime: formData.endTime ? formData.endTime.trim() : '',
         venue: formData.venue.trim(),
-        ticketPrice: Number(formData.ticketPrice) || 0,
-        fee: Number(formData.ticketPrice) || 0,
+        ticketPrice: numericPrice,
+        fee: numericPrice,
+        paymentMethods: selectedMethods,
+        bkashNumber:
+          isPaidEvent && selectedMethods.includes('bkash') && formData.bkashNumber.trim()
+            ? formData.bkashNumber.trim()
+            : null,
         capacity: Number(formData.capacity) || 100,
         items: formData.items,
         clubName: clubName,
@@ -555,6 +606,128 @@ export default function OrganizerCreateEvent({ onEventCreated, onCancel }) {
                 />
               </div>
             </div>
+          </div>
+
+          {/* Section 2b: Accepted Payment Methods */}
+          <div className="pt-4 border-t border-slate-100 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                  Accepted Payment Methods
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Choose which payment methods participants can use during registration for paid events.
+                </p>
+              </div>
+              {Number(formData.ticketPrice) > 0 && (
+                <div className="flex items-center gap-2 text-[11px] font-bold">
+                  <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                    {formData.paymentMethods.length} of {PAYMENT_METHOD_OPTIONS.length} enabled
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleSetAllPaymentMethods(DEFAULT_PAYMENT_METHODS)}
+                    className="text-[#14213D] hover:text-[#FCA311] underline cursor-pointer"
+                  >
+                    Select All
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSetAllPaymentMethods([])}
+                    className="text-slate-500 hover:text-rose-600 underline cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {Number(formData.ticketPrice) > 0 ? (
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {PAYMENT_METHOD_OPTIONS.map((opt) => {
+                    const isSelected = formData.paymentMethods.includes(opt.id);
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleTogglePaymentMethod(opt.id)}
+                        aria-pressed={isSelected}
+                        className={`text-left flex flex-col justify-between p-3.5 rounded-xl border transition cursor-pointer select-none ${
+                          isSelected
+                            ? opt.activeCardClass
+                            : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-600 opacity-85'
+                        }`}
+                      >
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className={`text-xs flex items-center gap-1.5 ${opt.titleClass}`}>
+                              <span>{opt.icon}</span>
+                              <span>{opt.label}</span>
+                            </span>
+                            <span
+                              className={`w-5 h-5 rounded-md flex items-center justify-center text-[11px] font-black border transition ${
+                                isSelected
+                                  ? 'bg-[#14213D] text-[#FCA311] border-[#14213D]'
+                                  : 'bg-white text-transparent border-slate-300'
+                              }`}
+                            >
+                              ✓
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-500 mt-1.5 leading-snug">
+                            {opt.description}
+                          </p>
+                        </div>
+                        <div className="mt-2.5 flex items-center justify-between">
+                          <span
+                            className={`text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full ${opt.badgeClass}`}
+                          >
+                            {opt.badge}
+                          </span>
+                          <span className="text-[10px] font-bold text-slate-500">
+                            {isSelected ? 'Enabled' : 'Disabled'}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {fieldErrors.paymentMethods && (
+                  <p className="text-xs text-rose-600 font-semibold">{fieldErrors.paymentMethods}</p>
+                )}
+
+                {formData.paymentMethods.includes('bkash') && (
+                  <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 space-y-1.5">
+                    <label
+                      htmlFor="bkashNumber"
+                      className="block text-xs font-bold text-slate-800"
+                    >
+                      Club bKash Account Number for Manual TrxID{' '}
+                      <span className="text-slate-500 font-normal">(Optional)</span>
+                    </label>
+                    <input
+                      id="bkashNumber"
+                      name="bkashNumber"
+                      type="text"
+                      value={formData.bkashNumber}
+                      onChange={handleInputChange}
+                      placeholder="e.g. 01700-000000 (students will send Money here and enter TrxID)"
+                      className="w-full px-3 py-2 rounded-lg border border-amber-300 bg-white text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#FCA311]/30 focus:border-[#FCA311]"
+                    />
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 flex items-center gap-2">
+                <span>🎟️</span>
+                <span>
+                  This event is currently set as <strong>Free (৳0)</strong>. Set a Ticket Price above{' '}
+                  <strong>৳0</strong> to enable and customize bKash Online, Manual TrxID, or Cash in Gate options.
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Section 3: Perks / Items Checkboxes */}

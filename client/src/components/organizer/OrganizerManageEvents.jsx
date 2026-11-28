@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import eventService from '../../services/eventService.js';
 import LiveQRScannerModal from '../events/LiveQRScannerModal.jsx';
+import { getAllowedPaymentOptionDetails } from '../../utils/paymentOptions.js';
 
 export default function OrganizerManageEvents({
   events = [],
@@ -365,6 +366,19 @@ export default function OrganizerManageEvents({
                         <span className="text-slate-400 flex-shrink-0">📍</span>
                         <span className="truncate">{event.venue || 'TBA'}</span>
                       </div>
+                      {ticketPrice > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                          {getAllowedPaymentOptionDetails(event).map((opt) => (
+                            <span
+                              key={opt.id}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${opt.pillClass}`}
+                            >
+                              <span>{opt.icon}</span>
+                              <span>{opt.shortLabel}</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
 

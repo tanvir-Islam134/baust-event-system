@@ -85,6 +85,15 @@ export const createPaymentSession = async (authUserId, inputData) => {
     throw new AppError('This event is free. Online payment is only required for paid events.', 400);
   }
 
+  // Verify bKash Online Gateway is enabled by the organizer for this event
+  const allowedMethods =
+    Array.isArray(eventData.paymentMethods) && eventData.paymentMethods.length > 0
+      ? eventData.paymentMethods
+      : ['bkash_gateway', 'bkash', 'cash'];
+  if (!allowedMethods.includes('bkash_gateway')) {
+    throw new AppError('bKash Online payment is not enabled for this event.', 400);
+  }
+
   // Resolve club affiliation
   let clubId = eventData.clubId || eventData.clubAffiliation || null;
   if (!clubId && eventData.createdBy) {

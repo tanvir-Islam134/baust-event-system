@@ -101,6 +101,20 @@ export class RegistrationRepository extends BaseRepository {
         }
       }
 
+      // Enforce event-configured payment methods for paid events (fallback cleanly for legacy events)
+      const eventFee = Number(eventData.fee ?? eventData.ticketPrice ?? 0);
+      if (eventFee > 0) {
+        const allowedMethods =
+          Array.isArray(eventData.paymentMethods) && eventData.paymentMethods.length > 0
+            ? eventData.paymentMethods
+            : ['bkash_gateway', 'bkash', 'cash'];
+        if (!allowedMethods.includes(payload.paymentMethod)) {
+          throw new Error(
+            `Payment method '${payload.paymentMethod}' is not enabled for this event.`
+          );
+        }
+      }
+
       const hasManualBkashTrx = payload.paymentMethod === 'bkash' || Boolean(payload.trxId);
       const finalPayload = {
         ...payload,
