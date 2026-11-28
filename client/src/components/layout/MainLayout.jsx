@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Outlet } from 'react-router-dom';
+import { Outlet, Navigate } from 'react-router-dom';
 import Sidebar from './Sidebar.jsx';
 import Navbar from './Navbar.jsx';
+import { useAuth } from '../../contexts/AuthContext.jsx';
+import { isParticipantProfileComplete } from '../../utils/userUtils.js';
 
 const DEFAULT_WIDTH = 256;
 const MIN_WIDTH = 190;
@@ -76,6 +78,12 @@ export default function MainLayout() {
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('mouseup', handleMouseUp);
   }, []);
+
+  const { isAuthenticated, user, loading } = useAuth();
+
+  if (!loading && isAuthenticated && user?.role === 'participant' && !isParticipantProfileComplete(user)) {
+    return <Navigate to="/onboarding" replace />;
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 flex">

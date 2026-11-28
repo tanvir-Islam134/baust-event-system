@@ -6,6 +6,7 @@ import notificationService from '../../services/notificationService.js';
 function getNotifIcon(type) {
   switch (type) {
     case 'registration_approved':
+    case 'payment_verified':
     case 'event_approved':
     case 'organizer_request_approved':
       return { icon: '✅', bg: 'bg-emerald-100 text-emerald-700' };
@@ -15,6 +16,7 @@ function getNotifIcon(type) {
     case 'organizer_request_rejected':
       return { icon: '⚠️', bg: 'bg-rose-100 text-rose-700' };
     case 'registration_submitted':
+    case 'payment_verification_pending':
       return { icon: '🎫', bg: 'bg-[#FCA311]/20 text-[#14213D]' };
     case 'new_event_published':
     case 'event_updated':
@@ -60,6 +62,9 @@ export default function NotificationBell() {
     if (!user) return;
     fetchNotifications();
 
+    const handleSync = () => fetchNotifications();
+    window.addEventListener('baust:notifications-updated', handleSync);
+
     let socket = null;
     let isMounted = true;
 
@@ -102,6 +107,7 @@ export default function NotificationBell() {
     return () => {
       isMounted = false;
       clearInterval(interval);
+      window.removeEventListener('baust:notifications-updated', handleSync);
       if (socket) socket.disconnect();
     };
   }, [user, role, fetchNotifications]);
@@ -128,6 +134,7 @@ export default function NotificationBell() {
     if (!id.startsWith('temp_')) {
       try {
         await notificationService.markAsRead(id);
+        window.dispatchEvent(new Event('baust:notifications-updated'));
       } catch (err) {
         console.warn('[NotificationBell] markAsRead error:', err);
       }
@@ -140,6 +147,7 @@ export default function NotificationBell() {
 
     try {
       await notificationService.markAllAsRead();
+      window.dispatchEvent(new Event('baust:notifications-updated'));
     } catch (err) {
       console.warn('[NotificationBell] markAllAsRead error:', err);
     } finally {
@@ -169,6 +177,8 @@ export default function NotificationBell() {
     if (role === 'organizer') {
       if (notif.type === 'registration_submitted') {
         navigate('/dashboard?tab=pending-registrations');
+      } else if (notif.type === 'organizer_request_approved') {
+        navigate('/dashboard?tab=create-event');
       } else {
         navigate('/dashboard?tab=manage-events');
       }
@@ -178,7 +188,13 @@ export default function NotificationBell() {
     // Participant / Student
     if (notif.data?.eventId && (notif.type === 'new_event_published' || notif.type === 'event_updated')) {
       navigate(`/events/${notif.data.eventId}`);
-    } else if (notif.type === 'registration_approved' || notif.type === 'registration_rejected') {
+    } else if (
+      notif.type === 'registration_approved' ||
+      notif.type === 'registration_rejected' ||
+      notif.type === 'registration_submitted' ||
+      notif.type === 'payment_verified' ||
+      notif.type === 'payment_verification_pending'
+    ) {
       navigate('/my-events');
     } else {
       navigate('/dashboard');

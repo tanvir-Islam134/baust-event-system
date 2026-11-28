@@ -59,11 +59,12 @@ export const switchRole = async (req, res, next) => {
  */
 export const getMe = async (req, res, next) => {
   try {
-    const user = await authService.getCurrentUserProfile(req.user.uid);
+    const authData = await authService.getCurrentUserProfileWithToken(req.user.uid);
 
     res.status(200).json({
       success: true,
-      data: user,
+      data: authData.user,
+      token: authData.token,
     });
   } catch (error) {
     next(error);

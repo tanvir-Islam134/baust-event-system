@@ -3,6 +3,7 @@ import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { signInWithPopup, signOut } from 'firebase/auth';
 import { auth, googleAuthProvider } from '../firebase.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
+import { isParticipantProfileComplete } from '../utils/userUtils.js';
 import api from '../services/api.js';
 
 export const BAUST_DEPARTMENTS = [
@@ -250,6 +251,8 @@ export default function RegisterPage() {
 
       if (isPending) {
         navigate('/pending-approval', { replace: true });
+      } else if (regUser?.role === 'participant' && !isParticipantProfileComplete(regUser)) {
+        navigate('/onboarding', { replace: true });
       } else {
         navigate(from, { replace: true });
       }

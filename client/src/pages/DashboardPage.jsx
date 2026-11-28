@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import registrationService from '../services/registrationService.js';
@@ -15,6 +15,7 @@ import StudentEventFeed from '../components/events/StudentEventFeed.jsx';
 import AdminEventReviewQueue from '../components/admin/AdminEventReviewQueue.jsx';
 import AdminAnalyticsDashboard from '../components/admin/AdminAnalyticsDashboard.jsx';
 import DigitalTicketModal from '../components/events/DigitalTicketModal.jsx';
+import DashboardNotificationBar from '../components/layout/DashboardNotificationBar.jsx';
 import campusBanner from '../assets/baust-campus.jpg';
 
 export default function DashboardPage({ defaultTab = null }) {
@@ -244,6 +245,14 @@ export default function DashboardPage({ defaultTab = null }) {
       return false;
     }
   };
+
+  const initialSyncDoneRef = useRef(false);
+  useEffect(() => {
+    if (!initialSyncDoneRef.current && user && refreshUser) {
+      initialSyncDoneRef.current = true;
+      refreshUser();
+    }
+  }, [user, refreshUser]);
 
   useEffect(() => {
     fetchAdminOrganizersCount();
@@ -835,6 +844,9 @@ export default function DashboardPage({ defaultTab = null }) {
               </Link>
             </div>
           )}
+
+          {/* Live In-Dashboard Notification Bar (Organizer, Participant & Admin) */}
+          <DashboardNotificationBar user={user} onTabChange={handleTabChange} />
 
           {/* Stats Cards Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">

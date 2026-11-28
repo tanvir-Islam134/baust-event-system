@@ -285,3 +285,16 @@ export const getCurrentUserProfile = async (uid) => {
   }
   return formatUserResponse(user, user.role);
 };
+
+/**
+ * Retrieve current user profile by UID along with a freshly signed JWT
+ * reflecting the user's latest role stored in Firestore.
+ * @param {string} uid
+ */
+export const getCurrentUserProfileWithToken = async (uid) => {
+  const user = await userRepository.findById(uid);
+  if (!user) {
+    throw new AppError('User profile not found in database', 404);
+  }
+  return generateAuthResponse(user, uid, user.role);
+};

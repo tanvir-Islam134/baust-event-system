@@ -301,6 +301,19 @@ export const updateStatus = async (req, res, next) => {
 export const update = async (req, res, next) => {
   try {
     const updated = await eventService.updateEvent(req.params.id, req.body, req.user);
+
+    const io = req.app?.get?.('io');
+    if (io) {
+      try {
+        io.emit('notification_created', {
+          eventId: req.params.id,
+          type: 'event_updated',
+        });
+      } catch (socketErr) {
+        console.warn('[EventController] Update socket emit error:', socketErr.message);
+      }
+    }
+
     res.status(200).json({
       success: true,
       message: 'Event updated successfully',

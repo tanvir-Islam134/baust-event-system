@@ -70,6 +70,33 @@ export const createRegistration = async (authUserId, rawData) => {
           }).catch(() => {});
         }
 
+        if (created.userId) {
+          const isPendingVerification =
+            created.status === 'Pending Payment Verification' ||
+            created.paymentStatus === 'pending';
+
+          await createParticipantNotification({
+            recipientId: created.userId,
+            senderId: ownerUid || 'system',
+            senderName: event?.clubName || event?.clubAffiliation || 'BAUST Event System',
+            senderEmail: 'events@baust.edu.bd',
+            type: isPendingVerification ? 'payment_verification_pending' : 'registration_submitted',
+            title: isPendingVerification
+              ? 'Registration Submitted — Pending Payment Verification'
+              : 'Event Registration Confirmed',
+            message: isPendingVerification
+              ? `Your registration for "${eventName}"${created.trxId ? ` (TrxID: ${created.trxId})` : ''} has been submitted and is awaiting organizer payment verification.`
+              : `You are registered for "${eventName}"! Your ticket code is ${created.ticketCode}.`,
+            data: {
+              eventId: created.eventId,
+              registrationId: created.id,
+              status: created.status,
+              trxId: created.trxId || null,
+              ticketCode: created.ticketCode || null,
+            },
+          }).catch(() => {});
+        }
+
         if (!created.confirmationEmailSentAt) {
           const recipientEmail = student?.email || created.guest?.email || null;
           if (recipientEmail) {

@@ -1,8 +1,13 @@
 import { eventRepository } from '../repositories/event.repository.js';
 import { userRepository } from '../repositories/user.repository.js';
+import { registrationRepository } from '../repositories/registration.repository.js';
 import { AppError } from '../middlewares/errorHandler.js';
 import { CreateEventInputSchema, UpdateEventStatusSchema, UpdateEventSchema } from '../schemas/event.schema.js';
 import { attachConflictFlags, isEventInPast } from '../utils/conflictDetector.js';
+import {
+  createAdminNotification,
+  createParticipantNotification,
+} from './notification.service.js';
 
 /**
  * Service handling event creation, discovery, conflict management, and status updates.
@@ -317,21 +322,95 @@ export const updateEvent = async (eventId, updateData, requestingUser) => {
 
   // Governance check: If an approved event has its critical schedule/venue/pricing altered by an organizer,
   // revert status to 'pending' so administrators can re-verify schedule conflicts before publishing changes.
-  if (!isAdmin && existingEvent.status === 'approved') {
-    const isCriticalChange =
-      (validated.date && validated.date !== existingEvent.date) ||
+  const isCriticalChange = Boolean(
+    (validated.date && validated.date !== existingEvent.date) ||
       (validated.startTime && validated.startTime !== existingEvent.startTime) ||
       (validated.endTime && validated.endTime !== existingEvent.endTime) ||
-      (validated.venue && validated.venue.trim().toLowerCase() !== (existingEvent.venue || '').trim().toLowerCase()) ||
-      (validated.fee !== undefined && validated.fee !== existingEvent.fee);
+      (validated.venue &&
+        validated.venue.trim().toLowerCase() !== (existingEvent.venue || '').trim().toLowerCase()) ||
+      (validated.fee !== undefined && validated.fee !== existingEvent.fee)
+  );
 
-    if (isCriticalChange) {
-      payloadToUpdate.status = 'pending';
-      payloadToUpdate.rejectionReason = null;
-    }
+  if (!isAdmin && existingEvent.status === 'approved' && isCriticalChange) {
+    payloadToUpdate.status = 'pending';
+    payloadToUpdate.rejectionReason = null;
   }
 
   const updated = await eventRepository.updateEvent(eventId, payloadToUpdate);
+
+  // Dispatch schedule/venue change notifications to registered participants and admins
+  if (isCriticalChange && updated) {
+    const eventTitle = updated.title || existingEvent.title || 'Campus Event';
+    const updatedDate = updated.date || existingEvent.date || 'TBA';
+    const updatedTime = updated.startTime || existingEvent.startTime || 'TBA';
+    const updatedVenue = updated.venue || existingEvent.venue || 'TBA';
+    const senderName =
+      requestingUser?.name ||
+      updated.clubName ||
+      existingEvent.clubName ||
+      existingEvent.clubAffiliation ||
+      'Event Organizer';
+
+    try {
+      if (!isAdmin && payloadToUpdate.status === 'pending') {
+        await createAdminNotification({
+          senderId: requestingUser?.uid || 'organizer',
+          senderName,
+          senderEmail: requestingUser?.email || 'organizer@baust.edu.bd',
+          type: 'event_pending_approval',
+          title: 'Modified Event Requires Re-Approval',
+          message: `"${eventTitle}" schedule/venue was modified (${updatedDate} at ${updatedVenue}) and moved back to the Admin review queue.`,
+          data: {
+            eventId,
+            title: eventTitle,
+            date: updatedDate,
+            venue: updatedVenue,
+          },
+        }).catch(() => {});
+      }
+
+      const registrations = await registrationRepository.find([['eventId', '==', eventId]]);
+      const recipientIds = [
+        ...new Set(
+          (registrations || [])
+            .filter(
+              (r) =>
+                r.userId &&
+                r.status !== 'rejected' &&
+                r.status !== 'declined' &&
+                r.status !== 'cancelled'
+            )
+            .map((r) => r.userId)
+        ),
+      ];
+
+      if (recipientIds.length > 0) {
+        await Promise.allSettled(
+          recipientIds.map((recipientId) =>
+            createParticipantNotification({
+              recipientId,
+              senderId: requestingUser?.uid || 'system',
+              senderName,
+              senderEmail: requestingUser?.email || 'events@baust.edu.bd',
+              type: 'event_updated',
+              title: 'Event Schedule or Venue Updated',
+              message: `Details for "${eventTitle}" were updated: ${updatedDate}${updatedTime !== 'TBA' ? ` at ${updatedTime}` : ''} — Venue: ${updatedVenue}.`,
+              data: {
+                eventId,
+                title: eventTitle,
+                date: updatedDate,
+                startTime: updatedTime,
+                venue: updatedVenue,
+              },
+            })
+          )
+        );
+      }
+    } catch (notifyErr) {
+      console.warn('[EventService] Schedule-change notification warning:', notifyErr.message);
+    }
+  }
+
   return updated;
 };
 

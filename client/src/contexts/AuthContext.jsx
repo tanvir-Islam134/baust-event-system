@@ -21,7 +21,12 @@ export const AuthProvider = ({ children }) => {
   const refreshUser = useCallback(async () => {
     try {
       const res = await api.get('/auth/me');
-      const profile = res.data?.data || res.data;
+      const freshToken = res.data?.token;
+      const profile = res.data?.data?.user || res.data?.data || res.data;
+      if (freshToken) {
+        sessionStorage.setItem('token', freshToken);
+        setToken(freshToken);
+      }
       setUser(profile);
       return profile;
     } catch (err) {
@@ -42,8 +47,15 @@ export const AuthProvider = ({ children }) => {
       if (storedToken) {
         try {
           const res = await api.get('/auth/me');
-          setUser(res.data?.data || res.data);
-          setToken(storedToken);
+          const freshToken = res.data?.token;
+          const profile = res.data?.data?.user || res.data?.data || res.data;
+          if (freshToken) {
+            sessionStorage.setItem('token', freshToken);
+            setToken(freshToken);
+          } else {
+            setToken(storedToken);
+          }
+          setUser(profile);
         } catch (err) {
           console.warn('[AuthContext] Session expired or invalid:', err.message);
           sessionStorage.removeItem('token');

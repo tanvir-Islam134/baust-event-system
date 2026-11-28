@@ -8,6 +8,9 @@ export default function HomePage() {
   const { isAuthenticated, user, logout, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
 
+  const needsOnboarding =
+    isAuthenticated && user?.role === 'participant' && !isParticipantProfileComplete(user);
+
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState(null);
 
@@ -73,7 +76,7 @@ export default function HomePage() {
           {/* Nav Links & CTAs */}
           <nav className="flex items-center gap-4 sm:gap-6">
             <Link
-              to="/events"
+              to={needsOnboarding ? '/onboarding' : '/events'}
               className="text-xs sm:text-sm font-semibold text-slate-200 hover:text-[#FCA311] transition flex items-center gap-1.5"
             >
               <span>Explore Events</span>
@@ -83,10 +86,10 @@ export default function HomePage() {
             {isAuthenticated ? (
               <div className="flex items-center gap-3">
                 <Link
-                  to="/dashboard"
+                  to={needsOnboarding ? '/onboarding' : '/dashboard'}
                   className="px-4 py-2 bg-[#FCA311] hover:bg-[#e5920d] text-[#14213D] rounded-xl text-xs sm:text-sm font-extrabold shadow-md shadow-[#FCA311]/20 transition transform hover:-translate-y-0.5 flex items-center gap-2"
                 >
-                  <span>Dashboard</span>
+                  <span>{needsOnboarding ? 'Complete Profile' : 'Dashboard'}</span>
                   <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-[#14213D] text-[#FCA311] font-bold capitalize">
                     {user?.role}
                   </span>
@@ -132,6 +135,20 @@ export default function HomePage() {
           </nav>
         </div>
       </header>
+
+      {needsOnboarding && (
+        <div className="bg-amber-400 text-[#14213D] px-4 py-2.5 text-center text-xs sm:text-sm font-bold flex flex-wrap items-center justify-center gap-3 shadow-md">
+          <span>
+            Complete your required student profile details (Student ID, Department, Batch, Contact) to unlock dashboard and campus events.
+          </span>
+          <Link
+            to="/onboarding"
+            className="px-3 py-1 bg-[#14213D] text-[#FCA311] rounded-lg font-extrabold hover:bg-black transition"
+          >
+            Complete Profile Now &rarr;
+          </Link>
+        </div>
+      )}
 
       {/* Hero Section: 2-Column High-End Showcase Layout with 3D Cybernetic Depth */}
       <section className="relative bg-gradient-to-b from-[#070E1E] via-[#0B132B] to-[#14213D] py-12 sm:py-16 lg:py-20 border-b border-white/10 [perspective:1400px]">
@@ -192,20 +209,20 @@ export default function HomePage() {
               {/* Action Buttons */}
               <div className="pt-1 flex flex-wrap items-center gap-3.5">
                 <Link
-                  to="/events"
+                  to={needsOnboarding ? '/onboarding' : '/events'}
                   className="px-6 py-3.5 bg-[#FCA311] hover:bg-[#e5920d] text-[#14213D] rounded-xl text-sm font-black shadow-[0_8px_20px_-4px_rgba(252,163,17,0.45),0_3px_0_0_#c47d06] hover:shadow-[0_12px_25px_-4px_rgba(252,163,17,0.55),0_4px_0_0_#c47d06] active:shadow-[0_2px_0_0_#c47d06] active:translate-y-1 transition-all transform flex items-center gap-2 cursor-pointer"
                 >
-                  <span>Explore Campus Events</span>
+                  <span>{needsOnboarding ? 'Complete Student Profile' : 'Explore Campus Events'}</span>
                   <span className="text-base font-bold">&rarr;</span>
                 </Link>
 
                 {isAuthenticated ? (
                   <div className="flex flex-wrap items-center gap-3">
                     <Link
-                      to="/dashboard"
+                      to={needsOnboarding ? '/onboarding' : '/dashboard'}
                       className="px-5 py-3.5 bg-[#FCA311] hover:bg-[#e5920d] text-[#14213D] rounded-xl text-sm font-black shadow-lg shadow-[#FCA311]/25 transition transform hover:-translate-y-0.5 flex items-center gap-2 cursor-pointer"
                     >
-                      <span>Open Dashboard</span>
+                      <span>{needsOnboarding ? 'Finish Onboarding' : 'Open Dashboard'}</span>
                       <span className="text-xs px-2 py-0.5 rounded-md bg-[#14213D] text-[#FCA311] font-extrabold capitalize">
                         {user?.role}
                       </span>

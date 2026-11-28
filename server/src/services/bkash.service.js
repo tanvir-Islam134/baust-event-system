@@ -5,6 +5,10 @@ import { signTicketQr } from '../utils/qr.js';
 import { isEventInPast } from '../utils/conflictDetector.js';
 import { eventRepository } from '../repositories/event.repository.js';
 import { userRepository } from '../repositories/user.repository.js';
+import {
+  createOrganizerNotification,
+  createParticipantNotification,
+} from './notification.service.js';
 
 /**
  * Service for bKash Payment Gateway (PGW) Integration.
@@ -248,6 +252,49 @@ export const executePayment = async (authUserId, { paymentID, payerPhone, otp, p
     { id: session.regId, ...result.regPayload },
     result.eventData
   );
+
+  // Notify participant & organizer in-app on completed bKash payment
+  const eventTitle = result.eventData?.title || result.eventData?.eventName || 'BAUST Campus Event';
+  const ownerUid = result.eventData?.createdBy || result.eventData?.organizerId || null;
+  const payerUser = session.userId
+    ? await userRepository.findById(session.userId).catch(() => null)
+    : null;
+  const studentName = payerUser?.name || session.guest?.name || 'BAUST Student';
+
+  if (session.userId) {
+    await createParticipantNotification({
+      recipientId: session.userId,
+      senderId: ownerUid || 'bkash',
+      senderName: result.eventData?.clubName || result.eventData?.clubAffiliation || 'BAUST Payments',
+      senderEmail: 'payments@baust.edu.bd',
+      type: 'payment_verified',
+      title: 'bKash Payment Verified & Ticket Ready',
+      message: `Payment of BDT ${session.amount} for "${eventTitle}" succeeded (TrxID: ${trxID}). Ticket Code: ${ticketCode}.`,
+      data: {
+        eventId: session.eventId,
+        registrationId: session.regId,
+        trxId: trxID,
+        ticketCode,
+      },
+    }).catch(() => {});
+  }
+
+  if (ownerUid) {
+    await createOrganizerNotification({
+      recipientId: ownerUid,
+      senderId: session.userId || 'guest',
+      senderName: studentName,
+      senderEmail: payerUser?.email || session.guest?.email || 'student@baust.edu.bd',
+      type: 'registration_submitted',
+      title: 'Paid Event Registration Completed',
+      message: `${studentName} completed bKash payment (BDT ${session.amount}, TrxID: ${trxID}) for "${eventTitle}".`,
+      data: {
+        eventId: session.eventId,
+        registrationId: session.regId,
+        trxId: trxID,
+      },
+    }).catch(() => {});
+  }
 
   return {
     success: true,
