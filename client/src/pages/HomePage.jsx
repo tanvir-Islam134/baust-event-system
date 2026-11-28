@@ -1,18 +1,22 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, Navigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { isParticipantProfileComplete } from '../utils/userUtils.js';
 import campusBanner from '../assets/baust-campus.jpg';
 
 export default function HomePage() {
-  const { isAuthenticated, user, logout, loginWithGoogle } = useAuth();
+  const { isAuthenticated, user, loading: authInitializing, logout, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
 
   const needsOnboarding =
-    isAuthenticated && user?.role === 'participant' && !isParticipantProfileComplete(user);
+    !authInitializing && isAuthenticated && user && !isParticipantProfileComplete(user);
 
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState(null);
+
+  if (needsOnboarding) {
+    return <Navigate to="/onboarding" replace />;
+  }
 
   const handleSignIn = async () => {
     try {

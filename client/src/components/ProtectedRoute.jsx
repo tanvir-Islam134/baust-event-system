@@ -40,11 +40,10 @@ export default function ProtectedRoute({ allowedRoles, children }) {
 
   // Intercept participants who haven't completed their academic profile
   if (
-    user.role === 'participant' &&
     !isParticipantProfileComplete(user) &&
     location.pathname !== '/onboarding'
   ) {
-    return <Navigate to="/onboarding" replace />;
+    return <Navigate to="/onboarding" state={{ from: location.pathname }} replace />;
   }
 
   if (allowedRoles && allowedRoles.length > 0 && !allowedRoles.includes(user.role)) {

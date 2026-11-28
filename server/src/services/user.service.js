@@ -7,6 +7,42 @@ import {
   ListUsersQuerySchema,
 } from '../schemas/user.schema.js';
 
+const hasFilledProfileValue = (val) => {
+  if (val === null || val === undefined) return false;
+  const cleaned = String(val).trim().toLowerCase();
+  return Boolean(cleaned && cleaned !== 'null' && cleaned !== 'undefined' && cleaned !== 'n/a');
+};
+
+/**
+ * Determine whether a user's profile contains all required fields for their active role.
+ * Participants require name, department, studentId, mobileNumber, batch, section, level, and term.
+ */
+export const isUserProfileComplete = (user, activeRole = null) => {
+  if (!user) return false;
+  const role = activeRole || user.role || 'participant';
+  if (role !== 'participant') return true;
+
+  const p = user.roleProfiles?.participant || {};
+  const department = p.department ?? user.department;
+  const studentId = p.studentId ?? user.studentId;
+  const mobileNumber = p.mobileNumber ?? user.mobileNumber;
+  const batch = p.batch ?? user.batch;
+  const section = p.section ?? user.section;
+  const level = p.level ?? user.level;
+  const term = p.term ?? user.term;
+
+  return (
+    hasFilledProfileValue(user.name) &&
+    hasFilledProfileValue(department) &&
+    hasFilledProfileValue(studentId) &&
+    hasFilledProfileValue(mobileNumber) &&
+    hasFilledProfileValue(batch) &&
+    hasFilledProfileValue(section) &&
+    hasFilledProfileValue(level) &&
+    hasFilledProfileValue(term)
+  );
+};
+
 /**
  * Helper to format user response by merging the active role's isolated profile data.
  * Guarantees that Participant, Organizer, and Admin profiles are completely separate.
@@ -17,7 +53,7 @@ export const formatUserResponse = (user, activeRole = null) => {
   const roleProfiles = user.roleProfiles || {};
   const currentRoleData = roleProfiles[role] || {};
 
-  return {
+  const formatted = {
     uid: user.id || user.uid,
     id: user.id || user.uid,
     name: user.name,
@@ -46,6 +82,9 @@ export const formatUserResponse = (user, activeRole = null) => {
     organizerRejectionReason: user.organizerRejectionReason || null,
     organizerApplicationDetails: user.organizerApplicationDetails || null,
   };
+
+  formatted.profileComplete = isUserProfileComplete({ ...user, ...formatted }, role);
+  return formatted;
 };
 
 /**

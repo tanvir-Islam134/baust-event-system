@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate, useLocation, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link, Navigate } from 'react-router-dom';
 import { signOut } from 'firebase/auth';
 import { auth } from '../firebase.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
@@ -8,7 +8,7 @@ import { isParticipantProfileComplete } from '../utils/userUtils.js';
 export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { loginWithGoogle, logout, isAuthenticated, user } = useAuth();
+  const { loginWithGoogle, logout, isAuthenticated, user, loading: authLoading } = useAuth();
 
   const from = location.state?.from?.pathname || '/dashboard';
   
@@ -18,6 +18,11 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState(null);
   const [adminEligibilityError, setAdminEligibilityError] = useState(null);
+
+  // Immediately force incomplete profiles into onboarding before showing login success/dashboard actions
+  if (!authLoading && isAuthenticated && user && !isParticipantProfileComplete(user)) {
+    return <Navigate to="/onboarding" state={{ from }} replace />;
+  }
 
   // If already authenticated, display status & quick navigation
   if (isAuthenticated && user) {

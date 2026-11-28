@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate, Navigate } from 'react-router-dom';
+import { useNavigate, useLocation, Navigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import userService from '../services/userService.js';
 import { isParticipantProfileComplete } from '../utils/userUtils.js';
@@ -18,6 +18,11 @@ export const BAUST_DEPARTMENTS = [
 export default function OnboardingPage() {
   const { user, refreshUser, setUser, logout, isAuthenticated, loading: authLoading } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const returnPath =
+    typeof location.state?.from === 'string' && location.state.from !== '/onboarding'
+      ? location.state.from
+      : '/dashboard';
 
   const fileInputRef = useRef(null);
   const [photoPreview, setPhotoPreview] = useState(null);
@@ -186,8 +191,8 @@ export default function OnboardingPage() {
       if (setUser) setUser(updated);
       if (refreshUser) await refreshUser();
 
-      // Successfully saved! Go directly to dashboard
-      navigate('/dashboard', { replace: true });
+      // Successfully saved! Go to requested page or dashboard
+      navigate(returnPath, { replace: true });
     } catch (err) {
       setErrorMsg(
         err.response?.data?.error?.message ||

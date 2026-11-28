@@ -18,6 +18,7 @@ import {
   createOrganizerNotification,
   createParticipantNotification,
 } from './notification.service.js';
+import { isUserProfileComplete } from './user.service.js';
 
 /**
  * Service handling attendee event registration and cancellation.
@@ -29,6 +30,19 @@ import {
  * @param {object} rawData - Incoming registration body
  */
 export const createRegistration = async (authUserId, rawData) => {
+  if (authUserId) {
+    const authUser = await userRepository.findById(authUserId);
+    if (!authUser) {
+      throw new AppError('Authenticated user account not found', 404);
+    }
+    if (!isUserProfileComplete(authUser, authUser.role)) {
+      throw new AppError(
+        'Please complete your student profile (Student ID, Department, Contact, Batch) before registering for events.',
+        403
+      );
+    }
+  }
+
   // If user is authenticated, associate registration with authUserId
   const registrationPayload = {
     ...rawData,

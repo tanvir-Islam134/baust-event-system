@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate, useLocation, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link, Navigate } from 'react-router-dom';
 import { signInWithPopup, signOut } from 'firebase/auth';
 import { auth, googleAuthProvider } from '../firebase.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
@@ -67,10 +67,13 @@ export default function RegisterPage() {
     clubAffiliation: '',
   });
 
-  // If already logged in, check if pending or show options
+  // If already logged in, enforce onboarding/pending-approval checks immediately
   if (isAuthenticated && user) {
     if (isPendingOrganizer) {
       return <Navigate to="/pending-approval" replace />;
+    }
+    if (!isParticipantProfileComplete(user)) {
+      return <Navigate to="/onboarding" replace />;
     }
 
     return (
@@ -218,6 +221,26 @@ export default function RegisterPage() {
 
     if (!formData.name.trim()) {
       setErrorMsg('Full Name is required');
+      return;
+    }
+    if (!formData.department.trim()) {
+      setErrorMsg('Academic Department is required');
+      return;
+    }
+    if (!formData.studentId.trim()) {
+      setErrorMsg('Student ID is required');
+      return;
+    }
+    if (!formData.mobileNumber.trim()) {
+      setErrorMsg('Mobile Number is required');
+      return;
+    }
+    if (!formData.batch.trim()) {
+      setErrorMsg('Batch is required');
+      return;
+    }
+    if (!formData.section.trim() || !formData.level.trim() || !formData.term.trim()) {
+      setErrorMsg('Section, Level, and Term are required to complete your student profile');
       return;
     }
 
@@ -511,7 +534,7 @@ export default function RegisterPage() {
                 {/* Section */}
                 <div>
                   <label htmlFor="section" className="block text-xs font-semibold text-slate-700 mb-1">
-                    Section
+                    Section <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="text"
@@ -519,6 +542,7 @@ export default function RegisterPage() {
                     name="section"
                     value={formData.section}
                     onChange={handleChange}
+                    required
                     placeholder="e.g. A, B"
                     className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#FCA311] transition"
                   />
@@ -527,13 +551,14 @@ export default function RegisterPage() {
                 {/* Level */}
                 <div>
                   <label htmlFor="level" className="block text-xs font-semibold text-slate-700 mb-1">
-                    Level
+                    Level <span className="text-rose-500">*</span>
                   </label>
                   <select
                     id="level"
                     name="level"
                     value={formData.level}
                     onChange={handleChange}
+                    required
                     className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-[#FCA311] transition"
                   >
                     <option value="">Select Level</option>
@@ -547,13 +572,14 @@ export default function RegisterPage() {
                 {/* Term */}
                 <div>
                   <label htmlFor="term" className="block text-xs font-semibold text-slate-700 mb-1">
-                    Term
+                    Term <span className="text-rose-500">*</span>
                   </label>
                   <select
                     id="term"
                     name="term"
                     value={formData.term}
                     onChange={handleChange}
+                    required
                     className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-[#FCA311] transition"
                   >
                     <option value="">Select Term</option>

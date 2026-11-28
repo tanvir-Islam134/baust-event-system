@@ -9,6 +9,7 @@ import {
   createOrganizerNotification,
   createParticipantNotification,
 } from './notification.service.js';
+import { isUserProfileComplete } from './user.service.js';
 
 /**
  * Service for bKash Payment Gateway (PGW) Integration.
@@ -38,6 +39,19 @@ const generateDeterministicRegId = (eventId, { userId, guestEmail }) => {
  * Validates event status, capacity, fee, and duplicate registration before initiating payment.
  */
 export const createPaymentSession = async (authUserId, inputData) => {
+  if (authUserId) {
+    const authUser = await userRepository.findById(authUserId);
+    if (!authUser) {
+      throw new AppError('Authenticated user account not found', 404);
+    }
+    if (!isUserProfileComplete(authUser, authUser.role)) {
+      throw new AppError(
+        'Please complete your student profile (Student ID, Department, Contact, Batch) before making a payment.',
+        403
+      );
+    }
+  }
+
   const { eventId, guest, tshirtSize, foodType, batch, section, level, term } = inputData;
 
   const eventRef = db.collection('events').doc(eventId);
