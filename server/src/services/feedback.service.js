@@ -5,6 +5,7 @@ import { userRepository } from '../repositories/user.repository.js';
 import { CreateFeedbackInputSchema } from '../schemas/feedback.schema.js';
 import { isEventInPast } from '../utils/conflictDetector.js';
 import { AppError } from '../middlewares/errorHandler.js';
+import { createOrganizerNotification } from './notification.service.js';
 
 /**
  * Submit a 1-5 star rating and feedback for a concluded event.
@@ -41,7 +42,7 @@ export const submitFeedback = async (userId, rawData) => {
   const student = await userRepository.findById(userId).catch(() => null);
 
   try {
-    return await feedbackRepository.createFeedbackUnique({
+    const created = await feedbackRepository.createFeedbackUnique({
       eventId: validated.eventId,
       rating: validated.rating,
       comment: validated.comment,
@@ -52,6 +53,28 @@ export const submitFeedback = async (userId, rawData) => {
       photoURL: student?.photoURL || null,
       registrationId: reg.id,
     });
+
+    const ownerUid = event.createdBy || event.organizerId || null;
+    if (ownerUid) {
+      createOrganizerNotification({
+        recipientId: ownerUid,
+        senderId: userId,
+        senderName: student?.name || 'Verified Attendee',
+        senderEmail: student?.email || 'student@baust.edu.bd',
+        type: 'event_feedback',
+        title: `New ${validated.rating}★ Event Feedback`,
+        message: `${student?.name || 'A checked-in student'} rated "${
+          event.title || event.eventName || 'Campus Event'
+        }" ${validated.rating}/5: "${validated.comment.slice(0, 120)}"`,
+        data: {
+          eventId: validated.eventId,
+          rating: validated.rating,
+          feedbackId: created.id,
+        },
+      }).catch(() => {});
+    }
+
+    return created;
   } catch (err) {
     if (err.code === 'ALREADY_EXISTS') {
       throw new AppError(err.message, 409);

@@ -88,6 +88,15 @@ export default function EventDetailsPage() {
   }, [fetchEvent, fetchUserRegistration]);
 
   useEffect(() => {
+    if (!loading && event && typeof window !== 'undefined' && window.location.hash === '#event-feedback') {
+      setTimeout(() => {
+        const el = document.getElementById('event-feedback');
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 100);
+    }
+  }, [loading, event]);
+
+  useEffect(() => {
     if (!event) return;
     const allowedIds = getAllowedPaymentOptionDetails(event).map((opt) => opt.id);
     if (allowedIds.length > 0) {

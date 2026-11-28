@@ -509,6 +509,18 @@ export default function MyEventsPage() {
                     <span>🎟️</span>
                     <span>{loadingTicketPassId === reg.id ? 'Loading...' : 'Pass'}</span>
                   </button>
+
+                  {isPast && isAttended && reg.status === 'approved' && (
+                    <Link
+                      to={`/events/${reg.eventId}#event-feedback`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="py-2 px-3 bg-[#FCA311] hover:bg-[#e5920d] text-[#14213D] rounded-xl text-xs font-black transition flex items-center justify-center gap-1 shadow-xs"
+                      title="Rate & review this concluded event"
+                    >
+                      <span>★</span>
+                      <span>Rate</span>
+                    </Link>
+                  )}
                 </div>
               </div>
             );

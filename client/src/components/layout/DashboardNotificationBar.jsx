@@ -47,6 +47,13 @@ function getNotificationStyle(type) {
         badgeClass: 'bg-indigo-100 text-indigo-800 border-indigo-200',
         iconBg: 'bg-indigo-100 text-indigo-700',
       };
+    case 'event_feedback':
+      return {
+        icon: '⭐',
+        badge: 'Feedback',
+        badgeClass: 'bg-amber-100 text-amber-900 border-amber-200',
+        iconBg: 'bg-[#FCA311]/25 text-[#14213D]',
+      };
     default:
       return {
         icon: '🔔',
@@ -218,6 +225,8 @@ export default function DashboardNotificationBar({ user, onTabChange }) {
       if (notif.type === 'registration_submitted') {
         if (onTabChange) onTabChange('pending-registrations');
         else navigate('/dashboard?tab=pending-registrations');
+      } else if (notif.type === 'event_feedback' && notif.data?.eventId) {
+        navigate(`/events/${notif.data.eventId}#event-feedback`);
       } else if (notif.type === 'organizer_request_approved') {
         if (onTabChange) onTabChange('create-event');
         else navigate('/dashboard?tab=create-event');

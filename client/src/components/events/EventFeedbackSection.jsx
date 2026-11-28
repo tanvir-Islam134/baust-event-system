@@ -62,6 +62,19 @@ export default function EventFeedbackSection({ eventId, myRegistration, isPastEv
     Boolean(myRegistration?.attended) &&
     !alreadyReviewed;
 
+  const formatReviewDate = (createdAt) => {
+    if (!createdAt) return '';
+    try {
+      const d = createdAt._seconds
+        ? new Date(createdAt._seconds * 1000)
+        : new Date(createdAt);
+      if (isNaN(d.getTime())) return '';
+      return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    } catch {
+      return '';
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!comment.trim()) {
@@ -79,6 +92,7 @@ export default function EventFeedbackSection({ eventId, myRegistration, isPastEv
       });
       setComment('');
       setSuccessMsg('Thank you! Your verified attendee rating has been published.');
+      window.dispatchEvent(new Event('baust:notifications-updated'));
       await loadFeedback();
     } catch (err) {
       setError(
@@ -116,6 +130,37 @@ export default function EventFeedbackSection({ eventId, myRegistration, isPastEv
           </div>
         </div>
       </div>
+
+      {/* Star Rating Distribution Breakdown */}
+      {data.totalReviews > 0 && (
+        <div className="p-4 rounded-xl bg-slate-50/70 border border-slate-200 space-y-1.5">
+          {[5, 4, 3, 2, 1].map((star) => {
+            const count = Number(data.breakdown?.[star] || 0);
+            const pct = Math.round((count / data.totalReviews) * 100);
+            return (
+              <div key={star} className="flex items-center gap-2.5 text-[11px]">
+                <span className="w-8 font-bold text-slate-700 text-right">{star} ★</span>
+                <div className="flex-1 h-2 bg-slate-200 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-[#FCA311] rounded-full transition-all duration-300"
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+                <span className="w-12 text-slate-500 font-medium text-right">
+                  {count} ({pct}%)
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Clear eligibility note for non-checked-in registered participants after event concludes */}
+      {user && isPastEvent && myRegistration && !myRegistration.attended && !alreadyReviewed && (
+        <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-medium">
+          Checked-in attendance required: Only participants whose ticket was verified via Gate Check-In can submit ratings and reviews.
+        </div>
+      )}
 
       {/* Submission Form (Only for Checked-In students after event concludes) */}
       {isEligibleToReview && (
@@ -231,6 +276,11 @@ export default function EventFeedbackSection({ eventId, myRegistration, isPastEv
                     <span className="text-xs font-bold text-[#14213D]">{fb.studentName}</span>
                     {fb.department && (
                       <span className="ml-2 text-[11px] text-slate-400">• {fb.department}</span>
+                    )}
+                    {formatReviewDate(fb.createdAt) && (
+                      <span className="ml-2 text-[11px] text-slate-400">
+                        • {formatReviewDate(fb.createdAt)}
+                      </span>
                     )}
                   </div>
                   <StarRow rating={fb.rating} size="w-3.5 h-3.5" />

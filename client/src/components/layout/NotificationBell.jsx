@@ -22,6 +22,8 @@ function getNotifIcon(type) {
     case 'event_updated':
     case 'event_pending_approval':
       return { icon: '📅', bg: 'bg-[#FCA311]/20 text-[#14213D]' };
+    case 'event_feedback':
+      return { icon: '⭐', bg: 'bg-[#FCA311]/25 text-[#14213D]' };
     default:
       return { icon: '🏛️', bg: 'bg-[#14213D] text-[#FCA311]' };
   }
@@ -184,6 +186,8 @@ export default function NotificationBell() {
     if (role === 'organizer') {
       if (notif.type === 'registration_submitted') {
         navigate('/dashboard?tab=pending-registrations');
+      } else if (notif.type === 'event_feedback' && notif.data?.eventId) {
+        navigate(`/events/${notif.data.eventId}#event-feedback`);
       } else if (notif.type === 'organizer_request_approved') {
         navigate('/dashboard?tab=create-event');
       } else {

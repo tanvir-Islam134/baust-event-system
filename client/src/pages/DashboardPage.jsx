@@ -16,6 +16,7 @@ import AdminEventReviewQueue from '../components/admin/AdminEventReviewQueue.jsx
 import AdminAnalyticsDashboard from '../components/admin/AdminAnalyticsDashboard.jsx';
 import DigitalTicketModal from '../components/events/DigitalTicketModal.jsx';
 import DashboardNotificationBar from '../components/layout/DashboardNotificationBar.jsx';
+import { isEventConcluded } from '../utils/dateUtils.js';
 import campusBanner from '../assets/baust-campus.jpg';
 
 export default function DashboardPage({ defaultTab = null }) {
@@ -1107,7 +1108,15 @@ export default function DashboardPage({ defaultTab = null }) {
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                   {myRegistrations.map((reg) => {
-                    const isPast = Boolean(reg.isPastEvent) || isEventPast(reg.eventDate, reg.eventTime);
+                    const isPast =
+                      Boolean(reg.isPastEvent) ||
+                      isEventConcluded({
+                        date: reg.eventDate,
+                        time: reg.eventTime,
+                        endTime: reg.eventEndTime,
+                        status: reg.eventStatus,
+                      }) ||
+                      isEventPast(reg.eventDate, reg.eventTime);
                     const isAttended = Boolean(reg.attended);
                     const canDownloadCertificate = reg.status === 'approved' && isAttended && isPast;
 
