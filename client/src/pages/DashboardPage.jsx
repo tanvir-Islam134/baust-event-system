@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import registrationService from '../services/registrationService.js';
 import adminService from '../services/adminService.js';
@@ -24,6 +24,8 @@ import campusBanner from '../assets/baust-campus.jpg';
 export default function DashboardPage({ defaultTab = null }) {
   const { user, refreshUser } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
 
   const isAdmin = user?.role === 'admin';
   const isOrganizer = user?.role === 'organizer';
@@ -31,15 +33,26 @@ export default function DashboardPage({ defaultTab = null }) {
 
   // Active view tab: 'overview' (default) | 'create-event' | 'manage-events' | 'review-queue' | 'pending-registrations'
   const tabFromUrl = searchParams.get('tab');
-  const activeTab = defaultTab || tabFromUrl || 'overview';
+  const activeTab = tabFromUrl || defaultTab || 'overview';
   const organizerTab = activeTab;
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [searchParams]);
 
+  const [lastCreatedEvent, setLastCreatedEvent] = useState(null);
+
   const handleTabChange = (newTab) => {
-    if (newTab === 'overview') {
+    if (newTab === 'create-event') {
+      setLastCreatedEvent(null);
+    }
+    if (location.pathname !== '/dashboard') {
+      navigate(
+        newTab === 'overview'
+          ? '/dashboard'
+          : `/dashboard?tab=${encodeURIComponent(newTab)}`
+      );
+    } else if (newTab === 'overview') {
       setSearchParams({});
     } else {
       setSearchParams({ tab: newTab });
@@ -61,6 +74,7 @@ export default function DashboardPage({ defaultTab = null }) {
 
   // Toast feedback state
   const [toast, setToast] = useState(null); // { message: string, type: 'success' | 'error' }
+  const toastTimerRef = useRef(null);
 
   // Student: Registered Events & Passes state
   const [myRegistrations, setMyRegistrations] = useState([]);
@@ -69,9 +83,15 @@ export default function DashboardPage({ defaultTab = null }) {
   const [loadingTicketPassId, setLoadingTicketPassId] = useState(null);
   const [downloadingCertId, setDownloadingCertId] = useState(null);
 
-  const showToast = (message, type = 'success') => {
+  const showToast = (message, type = 'success', duration = 6000) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
     setToast({ message, type });
-    setTimeout(() => setToast(null), 5000);
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, duration);
   };
 
   // Student: Rejected organizer request acknowledgment state
@@ -328,7 +348,28 @@ export default function DashboardPage({ defaultTab = null }) {
   }, [user, fetchMyEvents]);
 
   const handleEventCreated = (created) => {
-    showToast('Event created successfully! It is now pending administrative approval.', 'success');
+    const createdTitle = created?.title || created?.eventName || 'Your event';
+    const clubLabel =
+      created?.clubName || created?.clubAffiliation || user?.clubAffiliation || 'your club';
+    const statusLabel =
+      created?.status === 'approved' ? 'Approved & Live' : 'Pending Admin Review';
+
+    if (created && created.id) {
+      setMyEvents((prev) => [
+        created,
+        ...(Array.isArray(prev) ? prev.filter((ev) => ev.id !== created.id) : []),
+      ]);
+    }
+    setLastCreatedEvent({
+      event: created || null,
+      submittedAt: new Date().toISOString(),
+    });
+
+    showToast(
+      `Submitted "${createdTitle}" (${clubLabel}). Status: ${statusLabel} — awaiting admin approval before public listing.`,
+      'success',
+      7000
+    );
     fetchMyEvents();
     handleTabChange('manage-events');
   };
@@ -440,6 +481,8 @@ export default function DashboardPage({ defaultTab = null }) {
             loading={loadingMyEvents}
             onRefresh={fetchMyEvents}
             onCreateClick={() => handleTabChange('create-event')}
+            recentSubmission={lastCreatedEvent}
+            onDismissSubmission={() => setLastCreatedEvent(null)}
           />
         </div>
       )}

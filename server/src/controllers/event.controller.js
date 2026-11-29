@@ -87,9 +87,13 @@ export const create = async (req, res, next) => {
       });
     }
 
+    const assignedStatus = event.status || 'pending';
+    const readableStatus =
+      assignedStatus === 'pending' ? 'Pending Admin Approval' : assignedStatus;
+
     res.status(201).json({
       success: true,
-      message: 'Event created successfully and is pending administrative approval',
+      message: `Event "${eventTitle}" for ${eventClub} was submitted successfully (Status: ${readableStatus}).`,
       data: event,
       notification,
     });

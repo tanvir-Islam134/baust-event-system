@@ -1,10 +1,40 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import eventService from '../../services/eventService.js';
 import venueService from '../../services/venueService.js';
 import { BAUST_CLUBS } from '../ClubOrganizersDirectory.jsx';
 import { DEFAULT_PAYMENT_METHODS } from '../../utils/paymentOptions.js';
 import PaymentMethodsConfigFields from '../events/PaymentMethodsConfigFields.jsx';
+
+const EVENT_FIELD_LABELS = {
+  title: 'Event Name / Title',
+  eventName: 'Event Name / Title',
+  description: 'Description & Agenda',
+  bannerUrl: 'Banner / Image URL',
+  date: 'Event Date',
+  time: 'Start Time',
+  startTime: 'Start Time',
+  endTime: 'End Time',
+  venue: 'Room / Venue Location',
+  venueId: 'Room / Venue Location',
+  capacity: 'Attendee Capacity',
+  ticketPrice: 'Ticket Price',
+  fee: 'Ticket Price',
+  paymentMethods: 'Accepted Payment Methods',
+  bkashNumber: 'bKash Account / Merchant Number',
+  clubName: 'Hosting Club',
+  clubAffiliation: 'Hosting Club',
+};
+
+const normalizeFieldKey = (path) => {
+  if (!path) return null;
+  const root = String(path).split('.')[0];
+  if (root === 'eventName') return 'title';
+  if (root === 'startTime') return 'time';
+  if (root === 'venueId') return 'venue';
+  if (root === 'fee') return 'ticketPrice';
+  return root;
+};
 
 export default function OrganizerCreateEvent({ onEventCreated, onCancel }) {
   const { user } = useAuth();
@@ -48,8 +78,25 @@ export default function OrganizerCreateEvent({ onEventCreated, onCancel }) {
   const [useCustomVenue, setUseCustomVenue] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
-  const [generalError, setGeneralError] = useState(null);
+  const [submissionFeedback, setSubmissionFeedback] = useState(null);
   const [previewError, setPreviewError] = useState(false);
+  const feedbackRef = useRef(null);
+
+  const scrollToErrorTarget = (firstFieldKey = null) => {
+    setTimeout(() => {
+      if (firstFieldKey && typeof document !== 'undefined') {
+        const el = document.getElementById(firstFieldKey);
+        if (el && typeof el.scrollIntoView === 'function') {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          if (typeof el.focus === 'function') el.focus();
+          return;
+        }
+      }
+      if (feedbackRef.current && typeof feedbackRef.current.scrollIntoView === 'function') {
+        feedbackRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 30);
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -117,8 +164,8 @@ export default function OrganizerCreateEvent({ onEventCreated, onCancel }) {
     if (fieldErrors.venue || fieldErrors.capacity) {
       setFieldErrors((prev) => ({ ...prev, venue: null, capacity: null }));
     }
-    if (generalError) {
-      setGeneralError(null);
+    if (submissionFeedback) {
+      setSubmissionFeedback(null);
     }
   };
 
@@ -150,8 +197,8 @@ export default function OrganizerCreateEvent({ onEventCreated, onCancel }) {
     if (name === 'ticketPrice' && fieldErrors.paymentMethods) {
       setFieldErrors((prev) => ({ ...prev, paymentMethods: null }));
     }
-    if (generalError) {
-      setGeneralError(null);
+    if (submissionFeedback) {
+      setSubmissionFeedback(null);
     }
   };
 
@@ -160,8 +207,8 @@ export default function OrganizerCreateEvent({ onEventCreated, onCancel }) {
     if (fieldErrors.paymentMethods || fieldErrors.bkashNumber) {
       setFieldErrors((prev) => ({ ...prev, paymentMethods: null, bkashNumber: null }));
     }
-    if (generalError) {
-      setGeneralError(null);
+    if (submissionFeedback) {
+      setSubmissionFeedback(null);
     }
   };
 
@@ -172,6 +219,12 @@ export default function OrganizerCreateEvent({ onEventCreated, onCancel }) {
     }
     if (!formData.description.trim()) {
       errors.description = 'Event Description is required';
+    }
+    if (formData.bannerUrl && formData.bannerUrl.trim()) {
+      const trimmedBanner = formData.bannerUrl.trim();
+      if (!/^https?:\/\/\S+/i.test(trimmedBanner) && !trimmedBanner.startsWith('/')) {
+        errors.bannerUrl = 'Banner URL must start with http:// or https://';
+      }
     }
     if (!formData.date.trim()) {
       errors.date = 'Event Date is required';
@@ -222,25 +275,46 @@ export default function OrganizerCreateEvent({ onEventCreated, onCancel }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setGeneralError(null);
+    setSubmissionFeedback(null);
 
     if (!isApproved) {
-      setGeneralError(
-        'Your organizer account is pending administrator approval. Only approved organizers can create campus events.'
-      );
+      setSubmissionFeedback({
+        type: 'error',
+        title: 'Event Not Submitted — Approval Required',
+        summary:
+          'Your organizer account is pending administrator approval, so no event was created or queued. Only approved organizers can submit events.',
+      });
+      scrollToErrorTarget();
       return;
     }
 
     if (isOrganizer && !clubName) {
-      setGeneralError(
-        'You must have an assigned Club Affiliation to publish events. Please contact the administrator.'
-      );
+      setSubmissionFeedback({
+        type: 'error',
+        title: 'Event Not Submitted — Missing Club Affiliation',
+        summary:
+          'No campus club is assigned to your organizer account. Please contact an administrator before submitting events.',
+      });
+      scrollToErrorTarget();
       return;
     }
 
     const errors = validateForm();
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
+      const issues = Object.entries(errors).map(([field, message]) => ({
+        field,
+        label: EVENT_FIELD_LABELS[field] || field,
+        message,
+      }));
+      setSubmissionFeedback({
+        type: 'error',
+        title: `Cannot Submit Event — Please Fix ${issues.length} ${issues.length === 1 ? 'Issue' : 'Issues'}`,
+        summary:
+          'Your event was not submitted yet and no changes were saved. Review the highlighted fields below and try again.',
+        issues,
+      });
+      scrollToErrorTarget(issues[0]?.field);
       return;
     }
 
@@ -290,14 +364,60 @@ export default function OrganizerCreateEvent({ onEventCreated, onCancel }) {
 
       if (onEventCreated) {
         onEventCreated(created);
+      } else {
+        const createdTitle = created?.title || created?.eventName || payload.title;
+        setSubmissionFeedback({
+          type: 'success',
+          title: `Event Submitted for Approval: "${createdTitle}"`,
+          summary: `Your event for ${created?.clubName || clubName || 'your club'} was saved with status "Pending Admin Review" and sent to university administrators for review. It will appear in the student catalog once approved.`,
+          event: created,
+        });
+        scrollToErrorTarget();
       }
     } catch (err) {
-      const msg =
-        err.response?.data?.error?.message ||
+      const errData = err.response?.data?.error || err.response?.data || {};
+      const detailsList = Array.isArray(errData?.details) ? errData.details : [];
+      const nextFieldErrors = {};
+      const issues = [];
+
+      detailsList.forEach((detail) => {
+        const key = normalizeFieldKey(detail?.path);
+        const detailMsg = detail?.message || 'Invalid value';
+        if (key && !nextFieldErrors[key]) {
+          nextFieldErrors[key] = detailMsg;
+        }
+        issues.push({
+          field: key || 'general',
+          label: EVENT_FIELD_LABELS[key] || detail?.path || 'Field',
+          message: detailMsg,
+        });
+      });
+
+      if (Object.keys(nextFieldErrors).length > 0) {
+        setFieldErrors((prev) => ({ ...prev, ...nextFieldErrors }));
+      }
+
+      const rawMsg =
+        errData?.message ||
         err.response?.data?.message ||
         err.message ||
         'Failed to create event';
-      setGeneralError(msg);
+
+      const isGenericValidation =
+        issues.length > 0 && /^validation error$/i.test(String(rawMsg).trim());
+
+      setSubmissionFeedback({
+        type: 'error',
+        title:
+          issues.length > 0
+            ? 'Event Submission Failed — Validation Issues Found'
+            : 'Event Submission Failed — No Changes Were Saved',
+        summary: isGenericValidation
+          ? 'The server could not submit your event due to invalid or missing fields below. No event was saved.'
+          : `${rawMsg}. No event was created or submitted for approval.`,
+        issues,
+      });
+      scrollToErrorTarget(issues[0]?.field && issues[0].field !== 'general' ? issues[0].field : null);
     } finally {
       setSubmitting(false);
     }
@@ -338,17 +458,53 @@ export default function OrganizerCreateEvent({ onEventCreated, onCancel }) {
           </div>
         )}
 
-        {/* General Error Banner */}
-        {generalError && (
-          <div className="mb-6 p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 flex items-start gap-3 animate-fade-in">
-            <span className="text-base text-rose-600">❌</span>
-            <div className="flex-1 text-xs">
-              <p className="font-semibold">{generalError}</p>
+        {/* Detailed Submission Feedback Banner (Errors or Standalone Success) */}
+        {submissionFeedback && (
+          <div
+            ref={feedbackRef}
+            role="alert"
+            className={`mb-6 p-4 rounded-xl border animate-fade-in ${
+              submissionFeedback.type === 'success'
+                ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                : 'bg-rose-50 border-rose-300 text-rose-900'
+            }`}
+          >
+            <div className="flex items-start gap-3">
+              <span className="text-lg leading-none mt-0.5">
+                {submissionFeedback.type === 'success' ? '✅' : '❌'}
+              </span>
+              <div className="flex-1 text-xs space-y-1.5">
+                <p className="font-extrabold text-sm">{submissionFeedback.title}</p>
+                <p
+                  className={
+                    submissionFeedback.type === 'success' ? 'text-emerald-800' : 'text-rose-800'
+                  }
+                >
+                  {submissionFeedback.summary}
+                </p>
+                {Array.isArray(submissionFeedback.issues) && submissionFeedback.issues.length > 0 && (
+                  <ul className="mt-2 space-y-1 list-disc list-inside text-rose-800 font-medium">
+                    {submissionFeedback.issues.map((issue, idx) => (
+                      <li key={`${issue.field}-${idx}`}>
+                        <strong className="font-bold">{issue.label}:</strong> {issue.message}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setSubmissionFeedback(null)}
+                className="text-slate-400 hover:text-slate-700 text-xs font-bold px-1.5 py-0.5 cursor-pointer"
+                aria-label="Dismiss message"
+              >
+                ✕
+              </button>
             </div>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-6">
+        <form onSubmit={handleSubmit} noValidate className="space-y-6">
           {/* Section 1: Event Identity */}
           <div className="space-y-4">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
@@ -511,9 +667,16 @@ export default function OrganizerCreateEvent({ onEventCreated, onCancel }) {
                   value={formData.bannerUrl}
                   onChange={handleInputChange}
                   placeholder="https://images.unsplash.com/photo-1540575467063-178a50c2df87?w=1200"
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#FCA311]/25 focus:border-[#FCA311] transition"
+                  className={`w-full px-3.5 py-2.5 rounded-lg border text-xs sm:text-sm focus:outline-none focus:ring-2 transition ${
+                    fieldErrors.bannerUrl
+                      ? 'border-rose-400 focus:ring-rose-500/20 bg-rose-50/30'
+                      : 'border-slate-300 focus:ring-[#FCA311]/25 focus:border-[#FCA311]'
+                  }`}
                 />
               </div>
+              {fieldErrors.bannerUrl && (
+                <p className="mt-1 text-xs text-rose-600 font-medium">{fieldErrors.bannerUrl}</p>
+              )}
 
               {/* Live Banner Preview */}
               {formData.bannerUrl && !previewError && (
@@ -861,6 +1024,22 @@ export default function OrganizerCreateEvent({ onEventCreated, onCancel }) {
               </label>
             </div>
           </div>
+
+          {/* Bottom Pre-Submit Error Callout (immediately visible near Submit button) */}
+          {submissionFeedback && submissionFeedback.type === 'error' && (
+            <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs flex items-start gap-2.5">
+              <span className="text-sm leading-none mt-0.5">⚠️</span>
+              <div className="flex-1">
+                <p className="font-bold">{submissionFeedback.title}</p>
+                <p className="text-rose-700 mt-0.5">{submissionFeedback.summary}</p>
+                {Array.isArray(submissionFeedback.issues) && submissionFeedback.issues.length > 0 && (
+                  <p className="text-rose-800 font-semibold mt-1">
+                    {submissionFeedback.issues.map((i) => `${i.label}: ${i.message}`).join(' • ')}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Form Actions */}
           <div className="pt-6 border-t border-slate-200 flex flex-col-reverse sm:flex-row items-center justify-between gap-3">

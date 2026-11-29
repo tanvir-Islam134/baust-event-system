@@ -12,6 +12,8 @@ export default function OrganizerManageEvents({
   loading = false,
   onRefresh,
   onCreateClick,
+  recentSubmission = null,
+  onDismissSubmission = null,
 }) {
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
@@ -71,7 +73,14 @@ export default function OrganizerManageEvents({
     return { total, pending, approved, rejected };
   }, [events]);
 
-  // Filtered and sorted list: upcoming events first, past/ended events at the bottom
+  const submittedEvent = recentSubmission?.event || null;
+  const submittedEventId = submittedEvent?.id || null;
+  const submittedFee = submittedEvent
+    ? Number(submittedEvent.ticketPrice ?? submittedEvent.fee ?? 0) || 0
+    : 0;
+  const submittedStatus = submittedEvent?.status || 'pending';
+
+  // Filtered and sorted list: just-submitted event first, then upcoming events, then past events
   const filteredEvents = useMemo(() => {
     const list = events.filter((ev) => {
       const matchesStatus = statusFilter === 'all' || ev.status === statusFilter;
@@ -93,6 +102,10 @@ export default function OrganizerManageEvents({
     };
 
     return list.sort((a, b) => {
+      if (submittedEventId) {
+        if (a.id === submittedEventId && b.id !== submittedEventId) return -1;
+        if (b.id === submittedEventId && a.id !== submittedEventId) return 1;
+      }
       const aPast = isPast(a);
       const bPast = isPast(b);
       // Upcoming events come first
@@ -105,7 +118,7 @@ export default function OrganizerManageEvents({
       // Both are past: most recently ended first (descending)
       return (b.date || '').localeCompare(a.date || '');
     });
-  }, [events, statusFilter, searchQuery]);
+  }, [events, statusFilter, searchQuery, submittedEventId]);
 
   const getStatusBadge = (status) => {
     switch (status) {
@@ -136,8 +149,125 @@ export default function OrganizerManageEvents({
     }
   };
 
+  const handleApproveAndUpdateBanner = async (eventId) => {
+    await handleApprove(eventId);
+    if (onDismissSubmission) onDismissSubmission();
+  };
+
   return (
     <div className="space-y-6">
+      {/* Persistent Post-Creation Submission Outcome Banner */}
+      {recentSubmission && submittedEvent && (
+        <div
+          role="status"
+          className="bg-emerald-50 border-2 border-emerald-300 rounded-2xl p-5 sm:p-6 shadow-sm animate-in fade-in"
+        >
+          <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+            <div className="space-y-2.5 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-extrabold bg-emerald-600 text-white shadow-xs">
+                  <span>✅</span>
+                  <span>Submission Confirmed</span>
+                </span>
+                {getStatusBadge(submittedStatus)}
+                {submittedEventId && (
+                  <span className="font-mono text-[11px] font-semibold text-emerald-900 bg-white/80 px-2 py-0.5 rounded border border-emerald-200">
+                    ID: {submittedEventId}
+                  </span>
+                )}
+              </div>
+
+              <div>
+                <h3 className="text-base sm:text-lg font-extrabold text-[#14213D]">
+                  &ldquo;{submittedEvent.title || submittedEvent.eventName}&rdquo; has been submitted for approval
+                </h3>
+                <p className="text-xs text-emerald-900 mt-1 leading-relaxed">
+                  <strong>What changed:</strong> Your event was saved under{' '}
+                  <strong>{submittedEvent.clubName || submittedEvent.clubAffiliation || clubName}</strong> and set to{' '}
+                  <strong>
+                    {submittedStatus === 'approved' ? 'Approved & Live' : 'Pending Admin Review'}
+                  </strong>
+                  .{' '}
+                  {submittedStatus === 'approved'
+                    ? 'It is now visible to students in the campus events feed.'
+                    : 'University administrators have been notified to review it. It will stay hidden from the public student catalog until an administrator approves it.'}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 pt-1 text-xs">
+                <div className="bg-white/90 rounded-xl px-3 py-2 border border-emerald-200">
+                  <span className="text-[10px] uppercase tracking-wider font-bold text-slate-400 block">
+                    Schedule
+                  </span>
+                  <span className="font-bold text-[#14213D]">
+                    {submittedEvent.date || 'TBA'} • {submittedEvent.time || submittedEvent.startTime || 'TBA'}
+                    {submittedEvent.endTime ? ` – ${submittedEvent.endTime}` : ''}
+                  </span>
+                </div>
+                <div className="bg-white/90 rounded-xl px-3 py-2 border border-emerald-200">
+                  <span className="text-[10px] uppercase tracking-wider font-bold text-slate-400 block">
+                    Venue
+                  </span>
+                  <span className="font-bold text-[#14213D] truncate block">
+                    {submittedEvent.venue || 'TBA'}
+                  </span>
+                </div>
+                <div className="bg-white/90 rounded-xl px-3 py-2 border border-emerald-200">
+                  <span className="text-[10px] uppercase tracking-wider font-bold text-slate-400 block">
+                    Capacity Limit
+                  </span>
+                  <span className="font-bold text-[#14213D]">
+                    {Number(submittedEvent.capacity) || 100} seats
+                    {submittedEvent.venueMaxCapacity
+                      ? ` (Room max ${submittedEvent.venueMaxCapacity})`
+                      : ''}
+                  </span>
+                </div>
+                <div className="bg-white/90 rounded-xl px-3 py-2 border border-emerald-200">
+                  <span className="text-[10px] uppercase tracking-wider font-bold text-slate-400 block">
+                    Admission Fee
+                  </span>
+                  <span className="font-bold text-[#14213D]">
+                    {submittedFee > 0 ? `৳${submittedFee}` : 'Free Entry'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap lg:flex-col items-center lg:items-end gap-2 flex-shrink-0">
+              {isAdmin && submittedStatus === 'pending' && submittedEventId && (
+                <button
+                  type="button"
+                  disabled={actionLoadingId === submittedEventId}
+                  onClick={() => handleApproveAndUpdateBanner(submittedEventId)}
+                  className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold shadow-xs transition cursor-pointer disabled:opacity-50"
+                >
+                  Approve &amp; Publish Now
+                </button>
+              )}
+              {onCreateClick && (
+                <button
+                  type="button"
+                  onClick={onCreateClick}
+                  className="px-3.5 py-2 bg-[#14213D] hover:bg-black text-[#FCA311] rounded-xl text-xs font-bold transition cursor-pointer"
+                >
+                  + Create Another Event
+                </button>
+              )}
+              {onDismissSubmission && (
+                <button
+                  type="button"
+                  onClick={onDismissSubmission}
+                  className="px-3 py-1.5 bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-semibold transition cursor-pointer"
+                >
+                  Dismiss Notice
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Top Header & Actions Bar */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
@@ -302,10 +432,16 @@ export default function OrganizerManageEvents({
             const ticketPrice =
               event.ticketPrice !== undefined ? event.ticketPrice : event.fee !== undefined ? event.fee : 0;
 
+            const isJustSubmitted = Boolean(submittedEventId && event.id === submittedEventId);
+
             return (
               <div
                 key={event.id}
-                className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden hover:shadow-md transition flex flex-col"
+                className={`bg-white rounded-2xl shadow-sm overflow-hidden hover:shadow-md transition flex flex-col ${
+                  isJustSubmitted
+                    ? 'border-2 border-[#FCA311] ring-2 ring-[#FCA311]/30'
+                    : 'border border-slate-200'
+                }`}
               >
                 {/* Event Banner Image or Fallback Header */}
                 <div className="relative h-40 bg-slate-900 overflow-hidden group">
@@ -325,8 +461,15 @@ export default function OrganizerManageEvents({
                   )}
 
                   {/* Top Badges */}
-                  <div className="absolute top-3 left-3 right-3 flex items-center justify-between">
-                    <div>{getStatusBadge(event.status)}</div>
+                  <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {getStatusBadge(event.status)}
+                      {isJustSubmitted && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wide bg-[#FCA311] text-[#14213D] shadow-xs">
+                          Just Submitted
+                        </span>
+                      )}
+                    </div>
                     <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-slate-900/80 text-white backdrop-blur-md shadow">
                       {ticketPrice > 0 ? `৳${ticketPrice}` : 'Free'}
                     </span>
