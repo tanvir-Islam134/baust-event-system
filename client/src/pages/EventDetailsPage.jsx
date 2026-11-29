@@ -338,18 +338,6 @@ export default function EventDetailsPage() {
         </div>
       )}
 
-      {/* Breadcrumb Back Link */}
-      <div className="flex items-center justify-between">
-        <Link
-          to="/events"
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-[#14213D] hover:text-[#FCA311] transition"
-        >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-          </svg>
-          <span>Back to All Events</span>
-        </Link>
-      </div>
 
       {/* Organizer / Admin Gate Scanner Bar */}
       {canGateScan && isApproved && (

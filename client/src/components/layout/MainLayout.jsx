@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Outlet, Navigate, useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar.jsx';
 import Navbar from './Navbar.jsx';
+import PageBackBar from './PageBackBar.jsx';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import { isParticipantProfileComplete } from '../../utils/userUtils.js';
 
@@ -130,6 +131,7 @@ export default function MainLayout() {
         {/* Scrollable Page Body */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8">
           <div className="max-w-7xl mx-auto">
+            <PageBackBar />
             <Outlet />
           </div>
         </main>
