@@ -10,7 +10,22 @@ export const userService = {
    */
   updateMyProfile: async (profileData) => {
     const response = await api.patch('/users/me', profileData);
-    return response.data?.data || response.data;
+    const updatedUser = response.data?.data || response.data;
+    const freshToken = response.data?.token || null;
+    if (typeof window !== 'undefined' && updatedUser && (updatedUser.uid || updatedUser.id)) {
+      if (freshToken) {
+        sessionStorage.setItem('token', freshToken);
+      }
+      window.dispatchEvent(
+        new CustomEvent('auth:user-synced', {
+          detail: {
+            token: freshToken || sessionStorage.getItem('token'),
+            user: updatedUser,
+          },
+        })
+      );
+    }
+    return updatedUser;
   },
 
   /**

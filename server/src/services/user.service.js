@@ -16,6 +16,33 @@ const hasFilledProfileValue = (val) => {
 const normalizeKey = (val) => String(val || '').trim().toLowerCase();
 
 /**
+ * Remove explicit `undefined` properties recursively from plain objects so
+ * Cloud Firestore `update()` never rejects a payload for containing `undefined`.
+ */
+const stripUndefinedFields = (input) => {
+  if (!input || typeof input !== 'object' || input instanceof Date) {
+    return input;
+  }
+  if (Array.isArray(input)) {
+    return input.filter((item) => item !== undefined).map(stripUndefinedFields);
+  }
+  const clean = {};
+  for (const [key, value] of Object.entries(input)) {
+    if (value === undefined) continue;
+    clean[key] = stripUndefinedFields(value);
+  }
+  return clean;
+};
+
+const findUserRecord = async (userId) => {
+  if (!userId) return null;
+  const direct = await userRepository.findById(userId);
+  if (direct) return direct;
+  const byUid = await userRepository.find([['uid', '==', userId]], { limit: 1 });
+  return byUid?.[0] || null;
+};
+
+/**
  * Ensure no two active organizers within the same club share an identical designation.
  * Allows unassigned (`null` / empty) designations cleanly while blocking duplicate non-empty titles.
  */
@@ -94,10 +121,14 @@ export const formatUserResponse = (user, activeRole = null) => {
   const roleProfiles = user.roleProfiles || {};
   const currentRoleData = roleProfiles[role] || {};
 
+  const resolvedName = hasFilledProfileValue(currentRoleData.name)
+    ? currentRoleData.name
+    : user.name;
+
   const formatted = {
     uid: user.id || user.uid,
     id: user.id || user.uid,
-    name: user.name,
+    name: resolvedName,
     email: user.email,
     role: user.role,
     photoURL: user.photoURL || null,
@@ -111,7 +142,7 @@ export const formatUserResponse = (user, activeRole = null) => {
     level: currentRoleData.level !== undefined ? currentRoleData.level : (role === 'participant' ? user.level : null),
     term: currentRoleData.term !== undefined ? currentRoleData.term : (role === 'participant' ? user.term : null),
     clubAffiliation: role === 'organizer'
-      ? (currentRoleData.clubAffiliation !== undefined ? currentRoleData.clubAffiliation : (user.clubAffiliation || null))
+      ? (user.clubAffiliation || currentRoleData.clubAffiliation || null)
       : null,
     designation: currentRoleData.designation !== undefined ? currentRoleData.designation : (user.designation || null),
     office: currentRoleData.office !== undefined ? currentRoleData.office : (user.office || null),
@@ -136,20 +167,27 @@ export const formatUserResponse = (user, activeRole = null) => {
  * @param {string} [callerRole] - Active role from req.user.role
  */
 export const updateStudentProfile = async (userId, profileData, callerRole = null) => {
-  const validated = UpdateStudentProfileSchema.parse(profileData);
+  const parsed = UpdateStudentProfileSchema.parse(profileData);
+  const validated = stripUndefinedFields(parsed);
 
-  const user = await userRepository.findById(userId);
+  const user = await findUserRecord(userId);
   if (!user) {
     throw new AppError('User not found', 404);
   }
+  const targetDocId = user.id || userId;
 
   const role = callerRole || user.role || 'participant';
   const roleProfiles = { ...(user.roleProfiles || {}) };
-  const currentRoleProfile = { ...(roleProfiles[role] || {}) };
+  const currentRoleProfile = stripUndefinedFields({ ...(roleProfiles[role] || {}) });
 
-  // Filter out top-level metadata like name, photoURL
-  const roleSpecificFields = { ...validated };
+  // Filter out top-level metadata like photoURL
+  const roleSpecificFields = stripUndefinedFields({ ...validated });
   delete roleSpecificFields.photoURL;
+  if (role === 'organizer') {
+    // Preserve admin-assigned club affiliation & designation against accidental self-edit overrides
+    delete roleSpecificFields.clubAffiliation;
+    delete roleSpecificFields.designation;
+  }
 
   // Build the updated sub-profile for this specific role
   const updatedRoleProfile = {
@@ -167,6 +205,7 @@ export const updateStudentProfile = async (userId, profileData, callerRole = nul
 
   if (validated.name) {
     topLevelUpdates.name = validated.name.trim();
+    updatedRoleProfile.name = validated.name.trim();
   }
   if (validated.photoURL !== undefined) {
     topLevelUpdates.photoURL = validated.photoURL;
@@ -174,13 +213,13 @@ export const updateStudentProfile = async (userId, profileData, callerRole = nul
 
   // Update top-level mirror for whichever role is currently active
   if (role === 'participant') {
-    topLevelUpdates.department = validated.department !== undefined ? validated.department : (currentRoleProfile.department || null);
-    topLevelUpdates.studentId = validated.studentId !== undefined ? validated.studentId : (currentRoleProfile.studentId || null);
-    topLevelUpdates.mobileNumber = validated.mobileNumber !== undefined ? validated.mobileNumber : (currentRoleProfile.mobileNumber || null);
-    topLevelUpdates.batch = validated.batch !== undefined ? validated.batch : (currentRoleProfile.batch || null);
-    topLevelUpdates.section = validated.section !== undefined ? validated.section : (currentRoleProfile.section || null);
-    topLevelUpdates.level = validated.level !== undefined ? validated.level : (currentRoleProfile.level || null);
-    topLevelUpdates.term = validated.term !== undefined ? validated.term : (currentRoleProfile.term || null);
+    topLevelUpdates.department = validated.department !== undefined ? validated.department : (currentRoleProfile.department ?? null);
+    topLevelUpdates.studentId = validated.studentId !== undefined ? validated.studentId : (currentRoleProfile.studentId ?? null);
+    topLevelUpdates.mobileNumber = validated.mobileNumber !== undefined ? validated.mobileNumber : (currentRoleProfile.mobileNumber ?? null);
+    topLevelUpdates.batch = validated.batch !== undefined ? validated.batch : (currentRoleProfile.batch ?? null);
+    topLevelUpdates.section = validated.section !== undefined ? validated.section : (currentRoleProfile.section ?? null);
+    topLevelUpdates.level = validated.level !== undefined ? validated.level : (currentRoleProfile.level ?? null);
+    topLevelUpdates.term = validated.term !== undefined ? validated.term : (currentRoleProfile.term ?? null);
   } else if (role === 'organizer') {
     const existingDesignation =
       currentRoleProfile.designation !== undefined
@@ -196,22 +235,25 @@ export const updateStudentProfile = async (userId, profileData, callerRole = nul
         403
       );
     }
+    const canonicalClub = user.clubAffiliation || currentRoleProfile.clubAffiliation || null;
     updatedRoleProfile.designation = existingDesignation;
-    topLevelUpdates.clubAffiliation = validated.clubAffiliation !== undefined ? validated.clubAffiliation : (currentRoleProfile.clubAffiliation || user.clubAffiliation || null);
-    topLevelUpdates.department = validated.department !== undefined ? validated.department : (currentRoleProfile.department || null);
+    updatedRoleProfile.clubAffiliation = canonicalClub;
+
+    topLevelUpdates.clubAffiliation = canonicalClub;
+    topLevelUpdates.department = validated.department !== undefined ? validated.department : (currentRoleProfile.department ?? null);
     topLevelUpdates.designation = existingDesignation;
-    topLevelUpdates.mobileNumber = validated.mobileNumber !== undefined ? validated.mobileNumber : (currentRoleProfile.mobileNumber || null);
-    topLevelUpdates.officeLocation = validated.officeLocation !== undefined ? validated.officeLocation : (currentRoleProfile.officeLocation || null);
-    topLevelUpdates.bio = validated.bio !== undefined ? validated.bio : (currentRoleProfile.bio || null);
+    topLevelUpdates.mobileNumber = validated.mobileNumber !== undefined ? validated.mobileNumber : (currentRoleProfile.mobileNumber ?? null);
+    topLevelUpdates.officeLocation = validated.officeLocation !== undefined ? validated.officeLocation : (currentRoleProfile.officeLocation ?? null);
+    topLevelUpdates.bio = validated.bio !== undefined ? validated.bio : (currentRoleProfile.bio ?? null);
   } else if (role === 'admin') {
-    topLevelUpdates.office = validated.office !== undefined ? validated.office : (currentRoleProfile.office || null);
-    topLevelUpdates.designation = validated.designation !== undefined ? validated.designation : (currentRoleProfile.designation || null);
-    topLevelUpdates.mobileNumber = validated.mobileNumber !== undefined ? validated.mobileNumber : (currentRoleProfile.mobileNumber || null);
-    topLevelUpdates.officeLocation = validated.officeLocation !== undefined ? validated.officeLocation : (currentRoleProfile.officeLocation || null);
-    topLevelUpdates.authorityScope = validated.authorityScope !== undefined ? validated.authorityScope : (currentRoleProfile.authorityScope || null);
+    topLevelUpdates.office = validated.office !== undefined ? validated.office : (currentRoleProfile.office ?? null);
+    topLevelUpdates.designation = validated.designation !== undefined ? validated.designation : (currentRoleProfile.designation ?? null);
+    topLevelUpdates.mobileNumber = validated.mobileNumber !== undefined ? validated.mobileNumber : (currentRoleProfile.mobileNumber ?? null);
+    topLevelUpdates.officeLocation = validated.officeLocation !== undefined ? validated.officeLocation : (currentRoleProfile.officeLocation ?? null);
+    topLevelUpdates.authorityScope = validated.authorityScope !== undefined ? validated.authorityScope : (currentRoleProfile.authorityScope ?? null);
   }
 
-  const updated = await userRepository.update(userId, topLevelUpdates);
+  const updated = await userRepository.update(targetDocId, stripUndefinedFields(topLevelUpdates));
   return formatUserResponse(updated, role);
 };
 
@@ -589,14 +631,18 @@ export const updateUserRoleAndStatus = async (targetUserId, updateData) => {
     });
   }
 
-  if (validated.designation !== undefined || payload.designation !== undefined) {
+  if (
+    validated.designation !== undefined ||
+    payload.designation !== undefined ||
+    (effectiveRole === 'organizer' && validated.clubAffiliation !== undefined)
+  ) {
     const cleanDes = nextDesignation;
     payload.designation = cleanDes;
     const roleProfiles = { ...(user.roleProfiles || {}) };
     roleProfiles.organizer = {
       ...(roleProfiles.organizer || {}),
       designation: cleanDes,
-      ...(effectiveClub ? { clubAffiliation: effectiveClub } : {}),
+      ...(effectiveClub !== undefined ? { clubAffiliation: effectiveClub } : {}),
       updatedAt: new Date().toISOString(),
     };
     payload.roleProfiles = roleProfiles;

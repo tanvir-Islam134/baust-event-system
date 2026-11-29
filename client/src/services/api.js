@@ -35,16 +35,43 @@ api.interceptors.request.use(
  */
 api.interceptors.response.use(
   (response) => {
-    const refreshedToken =
+    const headerToken =
       response?.headers?.['x-refreshed-token'] ||
       (typeof response?.headers?.get === 'function' ? response.headers.get('x-refreshed-token') : null);
-    if (refreshedToken && typeof window !== 'undefined') {
-      const current = sessionStorage.getItem('token');
-      if (current !== refreshedToken) {
-        sessionStorage.setItem('token', refreshedToken);
-        window.dispatchEvent(
-          new CustomEvent('auth:token-refreshed', { detail: { token: refreshedToken } })
-        );
+    const bodyToken = response?.data?.token || null;
+    const refreshedToken = headerToken || bodyToken;
+    const payloadUser =
+      response?.data?.data?.user ||
+      (response?.data?.data &&
+      typeof response.data.data === 'object' &&
+      (response.data.data.uid || response.data.data.id) &&
+      response.data.data.email
+        ? response.data.data
+        : null);
+
+    if (typeof window !== 'undefined') {
+      if (refreshedToken) {
+        const current = sessionStorage.getItem('token');
+        if (current !== refreshedToken) {
+          sessionStorage.setItem('token', refreshedToken);
+          if (payloadUser) {
+            window.dispatchEvent(
+              new CustomEvent('auth:user-synced', {
+                detail: { token: refreshedToken, user: payloadUser },
+              })
+            );
+          } else {
+            window.dispatchEvent(
+              new CustomEvent('auth:token-refreshed', { detail: { token: refreshedToken } })
+            );
+          }
+        } else if (payloadUser) {
+          window.dispatchEvent(
+            new CustomEvent('auth:user-synced', {
+              detail: { token: refreshedToken, user: payloadUser },
+            })
+          );
+        }
       }
     }
     return response;

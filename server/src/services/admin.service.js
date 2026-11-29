@@ -18,22 +18,25 @@ export const getApprovedOrganizers = async () => {
   const users = await userRepository.findApprovedOrganizers();
 
   const organizers = users.map((u) => {
-    const clubAssigned = u.clubAffiliation || u.clubName || u.clubId || 'Unassigned';
+    const oProfile = u.roleProfiles?.organizer || {};
+    const clubAssigned = u.clubAffiliation || oProfile.clubAffiliation || u.clubName || u.clubId || 'Unassigned';
     return {
       id: u.id,
-      name: u.name || 'Unnamed Organizer',
+      name: oProfile.name || u.name || 'Unnamed Organizer',
       email: u.email,
       studentId: u.studentId || null,
-      department: u.department || null,
+      department: oProfile.department ?? u.department ?? null,
       batch: u.batch || null,
       section: u.section || null,
       level: u.level || null,
       term: u.term || null,
-      mobileNumber: u.mobileNumber || null,
+      mobileNumber: oProfile.mobileNumber ?? u.mobileNumber ?? null,
+      officeLocation: oProfile.officeLocation ?? u.officeLocation ?? null,
+      bio: oProfile.bio ?? u.bio ?? null,
       clubAffiliation: clubAssigned,
       clubName: clubAssigned,
       clubId: u.clubId || clubAssigned,
-      designation: u.roleProfiles?.organizer?.designation ?? u.designation ?? null,
+      designation: oProfile.designation ?? u.designation ?? null,
       photoURL: u.photoURL || null,
       role: u.role || 'organizer',
       organizerRequestStatus: u.organizerRequestStatus || 'approved',

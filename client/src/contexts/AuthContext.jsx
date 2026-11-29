@@ -19,12 +19,25 @@ export const AuthProvider = ({ children }) => {
   const [error, setError] = useState(null);
   const refreshInFlightRef = useRef(null);
   const lastSyncAtRef = useRef(0);
+  const profileVersionRef = useRef(0);
 
-  const refreshUser = useCallback(async () => {
+  const applyUserUpdate = useCallback((nextUserOrUpdater, nextToken = null) => {
+    profileVersionRef.current += 1;
+    lastSyncAtRef.current = Date.now();
+    if (nextToken && typeof window !== 'undefined') {
+      sessionStorage.setItem('token', nextToken);
+      setToken(nextToken);
+    }
+    setUser(nextUserOrUpdater);
+  }, []);
+
+  const refreshUser = useCallback(async ({ force = false } = {}) => {
     if (typeof window === 'undefined') return null;
     const activeToken = sessionStorage.getItem('token');
     if (!activeToken) return null;
-    if (refreshInFlightRef.current) return refreshInFlightRef.current;
+    if (!force && refreshInFlightRef.current) return refreshInFlightRef.current;
+
+    const requestVersion = profileVersionRef.current;
 
     const promise = (async () => {
       try {
@@ -34,6 +47,10 @@ export const AuthProvider = ({ children }) => {
         });
         const freshToken = res.data?.token;
         const profile = res.data?.data?.user || res.data?.data || res.data;
+        // Ignore stale /auth/me snapshots if a newer profile mutation already committed locally
+        if (profileVersionRef.current !== requestVersion) {
+          return null;
+        }
         if (freshToken) {
           sessionStorage.setItem('token', freshToken);
           setToken(freshToken);
@@ -47,7 +64,9 @@ export const AuthProvider = ({ children }) => {
         console.warn('[AuthContext] Failed to refresh user profile:', err.message);
         return null;
       } finally {
-        refreshInFlightRef.current = null;
+        if (refreshInFlightRef.current === promise) {
+          refreshInFlightRef.current = null;
+        }
       }
     })();
 
@@ -118,17 +137,18 @@ export const AuthProvider = ({ children }) => {
       if (nextToken) {
         setToken(nextToken);
       }
-      refreshUser();
+      if (!evt?.detail?.skipRefresh) {
+        refreshUser();
+      }
     };
 
     const handleUserSynced = (evt) => {
       const nextToken = evt?.detail?.token;
       const nextUser = evt?.detail?.user;
-      if (nextToken) {
-        setToken(nextToken);
-      }
       if (nextUser) {
-        setUser(nextUser);
+        applyUserUpdate(nextUser, nextToken || null);
+      } else if (nextToken) {
+        setToken(nextToken);
       }
     };
 
@@ -155,7 +175,7 @@ export const AuthProvider = ({ children }) => {
       window.removeEventListener('focus', handleFocusOrVisible);
       document.removeEventListener('visibilitychange', handleFocusOrVisible);
     };
-  }, [refreshUser]);
+  }, [refreshUser, applyUserUpdate]);
 
   /**
    * Google Sign-in flow (Existing users only):
@@ -394,7 +414,7 @@ export const AuthProvider = ({ children }) => {
     logout,
     deleteAccount,
     refreshUser,
-    setUser,
+    setUser: applyUserUpdate,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

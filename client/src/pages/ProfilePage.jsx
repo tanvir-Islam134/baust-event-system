@@ -128,6 +128,59 @@ export default function ProfilePage() {
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileSuccessMsg, setProfileSuccessMsg] = useState(null);
   const [profileErrorMsg, setProfileErrorMsg] = useState(null);
+  const dirtyFormsRef = React.useRef({ participant: false, organizer: false, admin: false });
+  const syncedUidRef = React.useRef(null);
+
+  const buildStudentFormFromUser = (u) => {
+    const pData = u?.roleProfiles?.participant || {};
+    return {
+      name: pData.name || u?.name || '',
+      department: pData.department ?? (u?.role === 'participant' ? u?.department : '') ?? '',
+      studentId: pData.studentId ?? (u?.role === 'participant' ? u?.studentId : '') ?? '',
+      mobileNumber: pData.mobileNumber ?? (u?.role === 'participant' ? u?.mobileNumber : '') ?? '',
+      batch: pData.batch ?? (u?.role === 'participant' ? u?.batch : '') ?? '',
+      section: pData.section ?? (u?.role === 'participant' ? u?.section : '') ?? '',
+      level:
+        pData.level !== null && pData.level !== undefined
+          ? String(pData.level)
+          : u?.role === 'participant' && u?.level
+          ? String(u.level)
+          : '',
+      term:
+        pData.term !== null && pData.term !== undefined
+          ? String(pData.term)
+          : u?.role === 'participant' && u?.term
+          ? String(u.term)
+          : '',
+    };
+  };
+
+  const buildOrganizerFormFromUser = (u) => {
+    const oData = u?.roleProfiles?.organizer || {};
+    return {
+      name: oData.name || u?.name || '',
+      clubAffiliation: u?.clubAffiliation || oData.clubAffiliation || '',
+      designation: oData.designation ?? u?.designation ?? '',
+      department: oData.department ?? (u?.role === 'organizer' ? u?.department : '') ?? '',
+      mobileNumber: oData.mobileNumber ?? (u?.role === 'organizer' ? u?.mobileNumber : '') ?? '',
+      officeLocation: oData.officeLocation ?? u?.officeLocation ?? '',
+      bio: oData.bio ?? u?.bio ?? '',
+    };
+  };
+
+  const buildAdminFormFromUser = (u) => {
+    const aData = u?.roleProfiles?.admin || {};
+    return {
+      name: aData.name || u?.name || '',
+      office: aData.office ?? u?.office ?? 'Office of Student Affairs (OSA)',
+      designation: aData.designation ?? u?.designation ?? 'System Administrator / Super Admin',
+      mobileNumber: aData.mobileNumber ?? (u?.role === 'admin' ? u?.mobileNumber : '') ?? '',
+      officeLocation:
+        aData.officeLocation ?? u?.officeLocation ?? 'Admin Building, 2nd Floor, Room 204',
+      authorityScope:
+        aData.authorityScope ?? u?.authorityScope ?? 'Central University Event Approvals & Governance',
+    };
+  };
 
   // Organizer request state (for Participants only)
   const [selectedClub, setSelectedClub] = useState('');
@@ -192,45 +245,34 @@ export default function ProfilePage() {
     }
   }, [user?.uid, user?.id, user?.organizerRequestStatus, user?.organizerStatus]);
 
-  // Sync state strictly with user role profiles
+  // Sync state strictly with user role profiles (without clobbering unsaved edits on window focus sync)
   useEffect(() => {
     if (user) {
+      const currentUid = user.uid || user.id || null;
+      if (syncedUidRef.current !== currentUid) {
+        syncedUidRef.current = currentUid;
+        dirtyFormsRef.current = { participant: false, organizer: false, admin: false };
+      }
+
       const pData = user.roleProfiles?.participant || {};
       const oData = user.roleProfiles?.organizer || {};
-      const aData = user.roleProfiles?.admin || {};
 
-      setStudentForm({
-        name: pData.name || user.name || '',
-        department: pData.department || (user.role === 'participant' ? user.department : '') || '',
-        studentId: pData.studentId || (user.role === 'participant' ? user.studentId : '') || '',
-        mobileNumber: pData.mobileNumber || (user.role === 'participant' ? user.mobileNumber : '') || '',
-        batch: pData.batch || (user.role === 'participant' ? user.batch : '') || '',
-        section: pData.section || (user.role === 'participant' ? user.section : '') || '',
-        level: pData.level !== null && pData.level !== undefined ? String(pData.level) : (user.role === 'participant' && user.level ? String(user.level) : ''),
-        term: pData.term !== null && pData.term !== undefined ? String(pData.term) : (user.role === 'participant' && user.term ? String(user.term) : ''),
-      });
+      if (!dirtyFormsRef.current.participant) {
+        setStudentForm(buildStudentFormFromUser(user));
+      }
 
-      setOrganizerForm({
-        name: oData.name || user.name || '',
-        clubAffiliation: oData.clubAffiliation || user.clubAffiliation || '',
-        designation: oData.designation || user.designation || '',
-        department: oData.department || (user.role === 'organizer' ? user.department : '') || '',
-        mobileNumber: oData.mobileNumber || (user.role === 'organizer' ? user.mobileNumber : '') || '',
-        officeLocation: oData.officeLocation || user.officeLocation || '',
-        bio: oData.bio || user.bio || '',
-      });
+      if (!dirtyFormsRef.current.organizer) {
+        setOrganizerForm(buildOrganizerFormFromUser(user));
+      }
 
-      setAdminForm({
-        name: aData.name || user.name || '',
-        office: aData.office || user.office || 'Office of Student Affairs (OSA)',
-        designation: aData.designation || user.designation || 'System Administrator / Super Admin',
-        mobileNumber: aData.mobileNumber || (user.role === 'admin' ? user.mobileNumber : '') || '',
-        officeLocation: aData.officeLocation || user.officeLocation || 'Admin Building, 2nd Floor, Room 204',
-        authorityScope: aData.authorityScope || user.authorityScope || 'Central University Event Approvals & Governance',
-      });
+      if (!dirtyFormsRef.current.admin) {
+        setAdminForm(buildAdminFormFromUser(user));
+      }
 
-      setSelectedClub(user.role === 'organizer' ? (oData.clubAffiliation || user.clubAffiliation || '') : '');
-      
+      setSelectedClub(
+        user.role === 'organizer' ? (user.clubAffiliation || oData.clubAffiliation || '') : ''
+      );
+
       const appData = user.organizerApplicationDetails || {};
       setOrganizerAppForm({
         name: appData.name || pData.name || user.name || '',
@@ -369,6 +411,9 @@ export default function ProfilePage() {
   // 1. Participant form handlers
   const handleStudentChange = (e) => {
     const { name, value } = e.target;
+    dirtyFormsRef.current.participant = true;
+    setProfileSuccessMsg(null);
+    setProfileErrorMsg(null);
     setStudentForm((prev) => ({ ...prev, [name]: value }));
   };
 
@@ -408,8 +453,11 @@ export default function ProfilePage() {
       };
 
       const updated = await userService.updateMyProfile(payload);
-      if (setUser) setUser(updated);
-      await refreshUser();
+      dirtyFormsRef.current.participant = false;
+      if (updated) {
+        if (setUser) setUser(updated);
+        setStudentForm(buildStudentFormFromUser(updated));
+      }
       setProfileSuccessMsg('Student Academic Profile saved successfully!');
     } catch (err) {
       setProfileErrorMsg(err.response?.data?.error?.message || err.message || 'Failed to update student profile');
@@ -421,19 +469,27 @@ export default function ProfilePage() {
   // 2. Club Organizer form handlers
   const handleOrganizerChange = (e) => {
     const { name, value } = e.target;
+    dirtyFormsRef.current.organizer = true;
+    setProfileSuccessMsg(null);
+    setProfileErrorMsg(null);
     setOrganizerForm((prev) => ({ ...prev, [name]: value }));
   };
 
   const handleOrganizerSubmit = async (e) => {
     e.preventDefault();
+    setProfileSuccessMsg(null);
+    setProfileErrorMsg(null);
+
+    if (!organizerForm.name?.trim()) {
+      setProfileErrorMsg('Full Name is required for your Organizer Profile.');
+      return;
+    }
+
     try {
       setSavingProfile(true);
-      setProfileSuccessMsg(null);
-      setProfileErrorMsg(null);
 
       const payload = {
-        name: organizerForm.name ? organizerForm.name.trim() : undefined,
-        clubAffiliation: organizerForm.clubAffiliation ? organizerForm.clubAffiliation.trim() : null,
+        name: organizerForm.name.trim(),
         department: organizerForm.department ? organizerForm.department.trim() : null,
         mobileNumber: organizerForm.mobileNumber ? organizerForm.mobileNumber.trim() : null,
         officeLocation: organizerForm.officeLocation ? organizerForm.officeLocation.trim() : null,
@@ -441,11 +497,24 @@ export default function ProfilePage() {
       };
 
       const updated = await userService.updateMyProfile(payload);
-      if (setUser) setUser(updated);
-      await refreshUser();
+      dirtyFormsRef.current.organizer = false;
+      if (updated) {
+        if (setUser) setUser(updated);
+        setOrganizerForm(buildOrganizerFormFromUser(updated));
+      }
       setProfileSuccessMsg('Club Organizer Profile saved successfully!');
     } catch (err) {
-      setProfileErrorMsg(err.response?.data?.error?.message || err.message || 'Failed to update organizer profile');
+      const details = err.response?.data?.error?.details;
+      const detailMsg =
+        Array.isArray(details) && details.length > 0
+          ? details.map((d) => d.message).filter(Boolean).join(', ')
+          : null;
+      setProfileErrorMsg(
+        detailMsg ||
+          err.response?.data?.error?.message ||
+          err.message ||
+          'Failed to update organizer profile'
+      );
     } finally {
       setSavingProfile(false);
     }
@@ -454,6 +523,9 @@ export default function ProfilePage() {
   // 3. Admin form handlers
   const handleAdminChange = (e) => {
     const { name, value } = e.target;
+    dirtyFormsRef.current.admin = true;
+    setProfileSuccessMsg(null);
+    setProfileErrorMsg(null);
     setAdminForm((prev) => ({ ...prev, [name]: value }));
   };
 
@@ -474,8 +546,11 @@ export default function ProfilePage() {
       };
 
       const updated = await userService.updateMyProfile(payload);
-      if (setUser) setUser(updated);
-      await refreshUser();
+      dirtyFormsRef.current.admin = false;
+      if (updated) {
+        if (setUser) setUser(updated);
+        setAdminForm(buildAdminFormFromUser(updated));
+      }
       setProfileSuccessMsg('Administrative Governance Profile saved successfully!');
     } catch (err) {
       setProfileErrorMsg(err.response?.data?.error?.message || err.message || 'Failed to update administrative profile');
@@ -1505,6 +1580,12 @@ export default function ProfilePage() {
                   className="w-full px-3.5 py-2 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#FCA311] transition bg-white"
                 >
                   <option value="">-- Select Department --</option>
+                  {organizerForm.department &&
+                    !BAUST_DEPARTMENTS.includes(organizerForm.department) && (
+                      <option value={organizerForm.department}>
+                        {organizerForm.department}
+                      </option>
+                    )}
                   {BAUST_DEPARTMENTS.map((dept) => (
                     <option key={dept} value={dept}>
                       {dept}
@@ -1562,11 +1643,25 @@ export default function ProfilePage() {
               </div>
             </div>
 
-            <div className="pt-4 flex justify-end">
+            <div className="pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex-1 text-xs">
+                {profileSuccessMsg && (
+                  <span className="inline-flex items-center gap-1.5 text-emerald-700 font-semibold">
+                    <span>✓</span>
+                    <span>{profileSuccessMsg}</span>
+                  </span>
+                )}
+                {profileErrorMsg && (
+                  <span className="inline-flex items-center gap-1.5 text-rose-700 font-semibold">
+                    <span>⚠️</span>
+                    <span>{profileErrorMsg}</span>
+                  </span>
+                )}
+              </div>
               <button
                 type="submit"
                 disabled={savingProfile}
-                className="px-6 py-2.5 bg-[#FCA311] hover:bg-[#e5920d] text-[#14213D] rounded-xl text-sm font-black shadow-md shadow-[#FCA311]/20 transition disabled:opacity-50 cursor-pointer"
+                className="px-6 py-2.5 bg-[#FCA311] hover:bg-[#e5920d] text-[#14213D] rounded-xl text-sm font-black shadow-md shadow-[#FCA311]/20 transition disabled:opacity-50 cursor-pointer self-end sm:self-auto"
               >
                 {savingProfile ? 'Saving Changes...' : 'Save Organizer Profile'}
               </button>
