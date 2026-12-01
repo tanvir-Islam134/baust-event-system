@@ -1,4 +1,4 @@
-name: Deploy to Vercel
+name: Build & Verify
 
 on:
   push:
@@ -10,10 +10,11 @@ on:
 env:
   VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
   VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+  VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
 
 jobs:
-  Deploy-Production:
-    if: github.event_name == 'push'
+  build-and-verify:
+    name: Build & Verify
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -28,42 +29,32 @@ jobs:
       - name: Install Dependencies
         run: npm ci
 
-      - name: Install Vercel CLI
-        run: npm install --global vercel@latest
+      - name: Verify Backend Syntax
+        run: |
+          node --check api/index.js
+          node --check server/src/app.js
+          node --check server/src/server.js
+          node --check server/src/config/admin.js
+          node --check server/src/services/auth.service.js
+          node --check server/src/middlewares/auth.middleware.js
+          node --check server/src/services/user.service.js
 
-      - name: Pull Vercel Environment Information
-        run: vercel pull --yes --environment=production --token=${{ secrets.VERCEL_TOKEN }}
-
-      - name: Build Project Artifacts
-        run: vercel build --prod --token=${{ secrets.VERCEL_TOKEN }}
-
-      - name: Deploy Project Artifacts to Vercel
-        run: vercel deploy --prebuilt --prod --token=${{ secrets.VERCEL_TOKEN }}
-
-  Deploy-Preview:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: 'npm'
-
-      - name: Install Dependencies
-        run: npm ci
+      - name: Build Frontend Production Bundle
+        run: npm run build --workspace=client
 
       - name: Install Vercel CLI
+        if: env.VERCEL_TOKEN != '' && env.VERCEL_ORG_ID != '' && env.VERCEL_PROJECT_ID != ''
         run: npm install --global vercel@latest
 
-      - name: Pull Vercel Environment Information
-        run: vercel pull --yes --environment=preview --token=${{ secrets.VERCEL_TOKEN }}
-
-      - name: Build Project Artifacts
-        run: vercel build --token=${{ secrets.VERCEL_TOKEN }}
-
-      - name: Deploy Preview Artifacts to Vercel
-        run: vercel deploy --prebuilt --token=${{ secrets.VERCEL_TOKEN }}
+      - name: Deploy via Vercel CLI (when secrets configured)
+        if: env.VERCEL_TOKEN != '' && env.VERCEL_ORG_ID != '' && env.VERCEL_PROJECT_ID != ''
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            vercel pull --yes --environment=preview --token="${{ secrets.VERCEL_TOKEN }}"
+            vercel build --token="${{ secrets.VERCEL_TOKEN }}"
+            vercel deploy --prebuilt --token="${{ secrets.VERCEL_TOKEN }}"
+          else
+            vercel pull --yes --environment=production --token="${{ secrets.VERCEL_TOKEN }}"
+            vercel build --prod --token="${{ secrets.VERCEL_TOKEN }}"
+            vercel deploy --prebuilt --prod --token="${{ secrets.VERCEL_TOKEN }}"
+          fi

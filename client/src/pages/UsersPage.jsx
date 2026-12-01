@@ -7,6 +7,8 @@ import ClubOrganizersDirectory, {
   BAUST_ORGANIZER_DESIGNATIONS,
 } from '../components/ClubOrganizersDirectory.jsx';
 
+const ALLOWED_ADMIN_EMAILS = ['tanvirbaust134@gmail.com', 'tanushreebd777@gmail.com'];
+
 export default function UsersPage() {
   const { user: currentUser, refreshUser } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -790,7 +792,9 @@ export default function UsersPage() {
                               >
                                 <option value="participant">Set: Participant</option>
                                 <option value="organizer">Set: Organizer</option>
-                                <option value="admin">Set: Admin</option>
+                                {ALLOWED_ADMIN_EMAILS.includes(String(u.email || '').trim().toLowerCase()) && (
+                                  <option value="admin">Set: Admin</option>
+                                )}
                                 <option value="guest">Set: Guest</option>
                               </select>
                             </div>

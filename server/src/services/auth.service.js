@@ -3,18 +3,30 @@ import { auth as firebaseAuth } from '../config/firebase.js';
 import { userRepository } from '../repositories/user.repository.js';
 import { formatUserResponse } from './user.service.js';
 import { AppError } from '../middlewares/errorHandler.js';
+import {
+  FIXED_ADMIN_EMAILS,
+  normalizeEmail,
+  isAuthorizedAdminEmail,
+  enforceAdminRoleEligibility,
+} from '../config/admin.js';
+
+export { FIXED_ADMIN_EMAILS, isAuthorizedAdminEmail };
 
 /**
- * Official administrative accounts with permanent administrative governance.
- * Only these designated accounts receive the 'admin' role automatically.
+ * Demote any stored account still carrying 'admin' in Firestore if its email is no longer allowlisted.
  */
-export const FIXED_ADMIN_EMAILS = [
-  'tanvirbaust134@gmail.com',
-  'mdtanjimulislamtamim79@gmail.com',
-  'muntaseratabassumlopa@gmail.com',
-  'sanzid243@gmail.com',
-  ...(process.env.ADMIN_EMAILS ? process.env.ADMIN_EMAILS.split(',').map((e) => e.trim().toLowerCase()) : []),
-];
+const demoteUnauthorizedAdminRecord = async (user, uid) => {
+  if (!user || isAuthorizedAdminEmail(user.email) || user.role !== 'admin') {
+    return user;
+  }
+
+  const updates = { role: 'participant', updatedAt: new Date() };
+  if (!user.clubAffiliation && (user.organizerRequestStatus === 'approved' || user.organizerStatus === 'approved')) {
+    updates.organizerRequestStatus = 'none';
+    updates.organizerStatus = 'none';
+  }
+  return userRepository.update(uid, updates);
+};
 
 /**
  * Format standard auth response with issued JWT token and sanitized profile.
@@ -26,7 +38,7 @@ export const generateAuthResponse = (user, uid, activeRole = null) => {
   }
 
   const rawRole = activeRole || user.role || 'participant';
-  const role = String(rawRole).trim().toLowerCase() || 'participant';
+  const role = enforceAdminRoleEligibility(user.email, rawRole);
   const tokenPayload = {
     uid: user.id || uid,
     email: user.email,
@@ -69,8 +81,8 @@ export const verifyFirebaseTokenAndLogin = async (firebaseToken, options = {}) =
     throw new AppError('Authenticated Firebase account does not have an associated email address', 400);
   }
 
-  const normalizedEmail = email.trim().toLowerCase();
-  const isAdminEmail = FIXED_ADMIN_EMAILS.includes(normalizedEmail);
+  const normalizedEmail = normalizeEmail(email);
+  const isAdminEmail = isAuthorizedAdminEmail(normalizedEmail);
 
   // If client is attempting to log in through the Admin portal:
   const requestedRole = options.targetRole ? String(options.targetRole).trim().toLowerCase() : null;
@@ -121,6 +133,10 @@ export const verifyFirebaseTokenAndLogin = async (firebaseToken, options = {}) =
     if (!isAdminEmail && user.role === 'admin') {
       updates.role = 'participant';
       user.role = 'participant';
+      if (!user.clubAffiliation && (user.organizerRequestStatus === 'approved' || user.organizerStatus === 'approved')) {
+        updates.organizerRequestStatus = 'none';
+        updates.organizerStatus = 'none';
+      }
     }
     // If user doesn't have a photoURL yet, populate with Google profile picture
     if (!user.photoURL && tokenPicture) {
@@ -147,8 +163,8 @@ export const switchUserRole = async (userId, targetRole, targetClub = null) => {
     throw new AppError('User profile not found in database', 404);
   }
 
-  const normalizedEmail = (user.email || '').trim().toLowerCase();
-  const isAdmin = FIXED_ADMIN_EMAILS.includes(normalizedEmail) || user.role === 'admin';
+  const normalizedEmail = normalizeEmail(user.email);
+  const isAdmin = isAuthorizedAdminEmail(normalizedEmail);
 
   let requestedRole = 'participant';
   const rawRole = targetRole ? String(targetRole).trim().toLowerCase() : 'participant';
@@ -207,8 +223,8 @@ export const verifyFirebaseTokenAndRegister = async (firebaseToken, registration
     throw new AppError('Authenticated Firebase account does not have an associated email address', 400);
   }
 
-  const normalizedEmail = email.trim().toLowerCase();
-  const isAdminEmail = FIXED_ADMIN_EMAILS.includes(normalizedEmail);
+  const normalizedEmail = normalizeEmail(email);
+  const isAdminEmail = isAuthorizedAdminEmail(normalizedEmail);
 
   // Fixed admin emails get 'admin', all other accounts strictly start as 'participant'
   const finalRole = isAdminEmail ? 'admin' : 'participant';
@@ -254,7 +270,7 @@ export const verifyFirebaseTokenAndRegister = async (firebaseToken, registration
 
   const userPayload = {
     name: finalName,
-    email,
+    email: normalizedEmail,
     role: finalRole,
     photoURL: finalPhotoURL,
     department: finalDepartment,
@@ -284,7 +300,9 @@ export const getCurrentUserProfile = async (uid) => {
   if (!user) {
     throw new AppError('User profile not found in database', 404);
   }
-  return formatUserResponse(user, user.role);
+  const syncedUser = await demoteUnauthorizedAdminRecord(user, uid);
+  const effectiveRole = enforceAdminRoleEligibility(syncedUser.email, syncedUser.role);
+  return formatUserResponse(syncedUser, effectiveRole);
 };
 
 /**
@@ -297,5 +315,7 @@ export const getCurrentUserProfileWithToken = async (uid) => {
   if (!user) {
     throw new AppError('User profile not found in database', 404);
   }
-  return generateAuthResponse(user, uid, user.role);
+  const syncedUser = await demoteUnauthorizedAdminRecord(user, uid);
+  const effectiveRole = enforceAdminRoleEligibility(syncedUser.email, syncedUser.role);
+  return generateAuthResponse(syncedUser, uid, effectiveRole);
 };

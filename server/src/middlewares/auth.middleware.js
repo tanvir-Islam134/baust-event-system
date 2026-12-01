@@ -3,6 +3,7 @@ import { AppError } from './errorHandler.js';
 import { admin } from '../config/firebase.js';
 import { userRepository } from '../repositories/user.repository.js';
 import { isUserProfileComplete } from '../services/user.service.js';
+import { enforceAdminRoleEligibility } from '../config/admin.js';
 
 export const hasConfiguredFirebase = () =>
   Boolean(
@@ -39,7 +40,7 @@ const syncPayloadWithDatabase = async (
   if (!isDbConfigured() || !decoded?.uid) {
     return {
       ...decoded,
-      role: normalizeRole(decoded?.role),
+      role: enforceAdminRoleEligibility(decoded?.email, normalizeRole(decoded?.role)),
       _dbSynced: false,
     };
   }
@@ -49,7 +50,8 @@ const syncPayloadWithDatabase = async (
     return null;
   }
 
-  const dbRole = normalizeRole(dbUser.role || decoded.role);
+  const rawDbRole = normalizeRole(dbUser.role || decoded.role);
+  const dbRole = enforceAdminRoleEligibility(dbUser.email || decoded.email, rawDbRole);
   const tokenRole = normalizeRole(decoded.role);
 
   if (res && dbRole !== tokenRole && process.env.JWT_SECRET) {

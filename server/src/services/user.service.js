@@ -1,6 +1,7 @@
 import { userRepository } from '../repositories/user.repository.js';
 import { auth as firebaseAdminAuth } from '../config/firebase.js';
 import { AppError } from '../middlewares/errorHandler.js';
+import { isAuthorizedAdminEmail, enforceAdminRoleEligibility } from '../config/admin.js';
 import {
   UpdateStudentProfileSchema,
   AdminUpdateUserRoleSchema,
@@ -117,7 +118,7 @@ export const isUserProfileComplete = (user, activeRole = null) => {
  */
 export const formatUserResponse = (user, activeRole = null) => {
   if (!user) return null;
-  const role = activeRole || user.role || 'participant';
+  const role = enforceAdminRoleEligibility(user.email, activeRole || user.role || 'participant');
   const roleProfiles = user.roleProfiles || {};
   const currentRoleData = roleProfiles[role] || {};
 
@@ -130,7 +131,7 @@ export const formatUserResponse = (user, activeRole = null) => {
     id: user.id || user.uid,
     name: resolvedName,
     email: user.email,
-    role: user.role,
+    role,
     photoURL: user.photoURL || null,
     roleProfiles,
     // Active role specific values merged
@@ -551,6 +552,13 @@ export const updateUserRoleAndStatus = async (targetUserId, updateData) => {
   const user = await userRepository.findById(targetUserId);
   if (!user) {
     throw new AppError(`User with ID '${targetUserId}' not found`, 404);
+  }
+
+  if (validated.role === 'admin' && !isAuthorizedAdminEmail(user.email)) {
+    throw new AppError(
+      'Unauthorized: Admin access is strictly restricted to designated administrator Gmail accounts.',
+      403
+    );
   }
 
   const status = validated.organizerRequestStatus || validated.organizerStatus;
