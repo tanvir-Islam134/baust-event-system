@@ -45,18 +45,18 @@ try {
           interfaces: {
             'google.firestore.v1.Firestore': {
               retry_codes: {
-                no_quota: ['DEADLINE_EXCEEDED', 'INTERNAL', 'UNAVAILABLE'],
+                no_quota: ['UNAVAILABLE'],
                 no_quota_write: ['UNAVAILABLE'],
               },
               retry_params: {
                 fast: {
                   initial_retry_delay_millis: 100,
                   retry_delay_multiplier: 1.3,
-                  max_retry_delay_millis: 1500,
-                  initial_rpc_timeout_millis: 8000,
+                  max_retry_delay_millis: 1000,
+                  initial_rpc_timeout_millis: 4500,
                   rpc_timeout_multiplier: 1,
-                  max_rpc_timeout_millis: 8000,
-                  total_timeout_millis: 8000,
+                  max_rpc_timeout_millis: 4500,
+                  total_timeout_millis: 4500,
                 },
               },
               methods: {

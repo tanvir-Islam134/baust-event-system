@@ -3,7 +3,7 @@ import { auth as firebaseAuth } from '../config/firebase.js';
 import { userRepository } from '../repositories/user.repository.js';
 import { formatUserResponse } from './user.service.js';
 import { AppError } from '../middlewares/errorHandler.js';
-import { isQuotaExceededError } from '../utils/firestoreResilience.js';
+import { isQuotaOrTimeoutError } from '../utils/firestoreResilience.js';
 import {
   FIXED_ADMIN_EMAILS,
   normalizeEmail,
@@ -57,7 +57,7 @@ const demoteUnauthorizedAdminRecord = async (user, uid) => {
   try {
     return await userRepository.update(uid, updates);
   } catch (err) {
-    if (!isQuotaExceededError(err)) throw err;
+    if (!isQuotaOrTimeoutError(err)) throw err;
     console.warn(`[AuthService] Quota exceeded demoting ${user.email}; enforcing participant role in-memory.`);
     return { ...user, ...updates };
   }
@@ -71,7 +71,7 @@ const resolveUserProfileOrFallback = async (uid, fallbackUser = null) => {
   try {
     user = await userRepository.findById(uid);
   } catch (err) {
-    if (!isQuotaExceededError(err) || !fallbackUser) {
+    if (!isQuotaOrTimeoutError(err) || !fallbackUser) {
       throw err;
     }
     console.warn(`[AuthService] Firestore quota exceeded loading profile ${uid}; using verified token fallback.`);
@@ -223,7 +223,7 @@ export const verifyFirebaseTokenAndLogin = async (firebaseToken, options = {}) =
       }
     }
   } catch (dbError) {
-    if (!isQuotaExceededError(dbError)) {
+    if (!isQuotaOrTimeoutError(dbError)) {
       throw dbError;
     }
     console.warn(`[AuthService] Firestore quota exceeded during login for ${normalizedEmail}; using token-verified fallback profile.`);

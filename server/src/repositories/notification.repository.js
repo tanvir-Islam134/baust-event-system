@@ -1,5 +1,5 @@
 import { BaseRepository } from './base.repository.js';
-import { isQuotaExceededError } from '../utils/firestoreResilience.js';
+import { isQuotaOrTimeoutError } from '../utils/firestoreResilience.js';
 
 export class NotificationRepository extends BaseRepository {
   constructor() {
@@ -61,7 +61,7 @@ export class NotificationRepository extends BaseRepository {
       }
       combined = Array.from(dedup.values());
     } catch (err) {
-      if (isQuotaExceededError(err)) {
+      if (isQuotaOrTimeoutError(err)) {
         console.warn('[NotificationRepository] Quota exceeded fetching notifications; returning empty feed.');
         return [];
       }

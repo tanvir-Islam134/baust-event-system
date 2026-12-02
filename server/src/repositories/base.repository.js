@@ -1,6 +1,7 @@
 import { db } from '../config/firebase.js';
 import {
   isQuotaExceededError,
+  isQuotaOrTimeoutError,
   isQuotaCooldownActive,
   markQuotaExceeded,
   clearQuotaCooldown,
@@ -54,14 +55,14 @@ export class BaseRepository {
    * @private
    */
   _resolveReadFailure(err, key, contextLabel) {
-    if (isQuotaExceededError(err)) {
-      markQuotaExceeded();
-    }
-    if ((isQuotaExceededError(err) || err?.isFirestoreTimeout) && key) {
-      const stale = getStaleValue(key);
-      if (stale !== undefined) {
-        console.warn(`[Firestore] Using cached fallback for ${contextLabel}: ${err.message}`);
-        return stale;
+    if (isQuotaOrTimeoutError(err)) {
+      markQuotaExceeded(isQuotaExceededError(err) ? 30_000 : 15_000);
+      if (key) {
+        const stale = getStaleValue(key);
+        if (stale !== undefined) {
+          console.warn(`[Firestore] Using cached fallback for ${contextLabel}: ${err.message}`);
+          return stale;
+        }
       }
     }
     throw err;

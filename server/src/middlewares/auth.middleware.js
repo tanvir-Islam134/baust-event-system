@@ -4,7 +4,7 @@ import { admin } from '../config/firebase.js';
 import { userRepository } from '../repositories/user.repository.js';
 import { isUserProfileComplete } from '../services/user.service.js';
 import { enforceAdminRoleEligibility } from '../config/admin.js';
-import { isQuotaExceededError } from '../utils/firestoreResilience.js';
+import { isQuotaOrTimeoutError } from '../utils/firestoreResilience.js';
 
 export const hasConfiguredFirebase = () =>
   Boolean(
@@ -50,7 +50,7 @@ const syncPayloadWithDatabase = async (
   try {
     dbUser = await findUserById(decoded.uid);
   } catch (err) {
-    if (!isQuotaExceededError(err)) {
+    if (!isQuotaOrTimeoutError(err)) {
       throw err;
     }
     const safeRole = enforceAdminRoleEligibility(decoded?.email, normalizeRole(decoded?.role));

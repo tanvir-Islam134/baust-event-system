@@ -20,7 +20,7 @@ const COLLECTION_TTL_MS = {
 const DEFAULT_TTL_MS = 15_000;
 const STALE_MAX_AGE_MS = 15 * 60_000;
 const MAX_CACHE_ENTRIES = 500;
-const FIRESTORE_OP_TIMEOUT_MS = 7_500;
+const FIRESTORE_OP_TIMEOUT_MS = 5_500;
 const QUOTA_COOLDOWN_MS = 30_000;
 
 const freshCache = new Map();
@@ -37,10 +37,13 @@ export const isQuotaExceededError = (err) => {
   return msg.includes('resource_exhausted') || msg.includes('quota exceeded');
 };
 
+export const isQuotaOrTimeoutError = (err) =>
+  isQuotaExceededError(err) || Boolean(err?.isFirestoreTimeout);
+
 export const isQuotaCooldownActive = () => Date.now() < quotaCooldownUntil;
 
-export const markQuotaExceeded = () => {
-  quotaCooldownUntil = Date.now() + QUOTA_COOLDOWN_MS;
+export const markQuotaExceeded = (durationMs = QUOTA_COOLDOWN_MS) => {
+  quotaCooldownUntil = Math.max(quotaCooldownUntil, Date.now() + durationMs);
 };
 
 export const clearQuotaCooldown = () => {

@@ -1,6 +1,6 @@
 import { BaseRepository } from './base.repository.js';
 import { EventSchema, CreateEventSchema, UpdateEventSchema } from '../schemas/event.schema.js';
-import { isQuotaExceededError } from '../utils/firestoreResilience.js';
+import { isQuotaOrTimeoutError } from '../utils/firestoreResilience.js';
 
 export class EventRepository extends BaseRepository {
   constructor() {
@@ -144,7 +144,7 @@ export class EventRepository extends BaseRepository {
       try {
         results = await this.find([['organizerId', '==', creatorUid]]);
       } catch (err) {
-        if (isQuotaExceededError(err) || err?.isFirestoreTimeout) {
+        if (isQuotaOrTimeoutError(err)) {
           throw err;
         }
       }

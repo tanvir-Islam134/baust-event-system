@@ -1,6 +1,6 @@
 import { notificationRepository } from '../repositories/notification.repository.js';
 import NotificationModel from '../models/Notification.model.js';
-import { isQuotaExceededError } from '../utils/firestoreResilience.js';
+import { isQuotaOrTimeoutError } from '../utils/firestoreResilience.js';
 
 /**
  * Shared persistence helper for saving notification records across Firestore & optional Mongoose.
@@ -151,7 +151,7 @@ export const getUserNotifications = async ({ uid, role, unreadOnly = false } = {
     const unreadCount = notifications.filter((n) => !n.isRead).length;
     return { notifications, unreadCount };
   } catch (err) {
-    if (isQuotaExceededError(err)) {
+    if (isQuotaOrTimeoutError(err)) {
       console.warn('[NotificationService] Firestore quota exceeded fetching notifications; returning empty list.');
       return { notifications: [], unreadCount: 0, quotaDegraded: true };
     }
