@@ -34,6 +34,48 @@ if (!admin.apps.length) {
 
 try {
   db = admin.firestore();
+  if (db && typeof db.settings === 'function') {
+    try {
+      // Remove RESOURCE_EXHAUSTED (code 8) from automatic SDK retry loops and bound RPC timeout
+      // so quota exhaustion fails fast (<1s) instead of hanging 25-60s per Firestore request.
+      db.settings({
+        ignoreUndefinedProperties: true,
+        clientConfig: {
+          interfaces: {
+            'google.firestore.v1.Firestore': {
+              retry_codes: {
+                no_quota: ['DEADLINE_EXCEEDED', 'INTERNAL', 'UNAVAILABLE'],
+                no_quota_write: ['UNAVAILABLE'],
+              },
+              retry_params: {
+                fast: {
+                  initial_retry_delay_millis: 100,
+                  retry_delay_multiplier: 1.3,
+                  max_retry_delay_millis: 1500,
+                  initial_rpc_timeout_millis: 8000,
+                  rpc_timeout_multiplier: 1,
+                  max_rpc_timeout_millis: 8000,
+                  total_timeout_millis: 8000,
+                },
+              },
+              methods: {
+                GetDocument: { retry_codes_name: 'no_quota', retry_params_name: 'fast' },
+                ListDocuments: { retry_codes_name: 'no_quota', retry_params_name: 'fast' },
+                RunQuery: { retry_codes_name: 'no_quota', retry_params_name: 'fast' },
+                RunAggregationQuery: { retry_codes_name: 'no_quota', retry_params_name: 'fast' },
+                BatchGetDocuments: { retry_codes_name: 'no_quota', retry_params_name: 'fast' },
+                Commit: { retry_codes_name: 'no_quota_write', retry_params_name: 'fast' },
+                CreateDocument: { retry_codes_name: 'no_quota_write', retry_params_name: 'fast' },
+                UpdateDocument: { retry_codes_name: 'no_quota_write', retry_params_name: 'fast' },
+              },
+            },
+          },
+        },
+      });
+    } catch (settingsErr) {
+      console.warn('[Firebase Admin] Firestore settings already locked:', settingsErr.message);
+    }
+  }
   auth = admin.auth();
 } catch (error) {
   console.warn('[Firebase Admin] Warning getting db/auth instances:', error.message);

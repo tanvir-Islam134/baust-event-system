@@ -52,9 +52,11 @@ export class UserRepository extends BaseRepository {
    * Query all users with pending organizer status.
    */
   async findPendingOrganizers() {
-    // Query users where organizerRequestStatus is pending or organizerStatus is pending
-    const byReqStatus = await this.find([['organizerRequestStatus', '==', 'pending']]);
-    const byStatus = await this.find([['organizerStatus', '==', 'pending']]);
+    // Query pending users in parallel instead of sequentially
+    const [byReqStatus, byStatus] = await Promise.all([
+      this.find([['organizerRequestStatus', '==', 'pending']]),
+      this.find([['organizerStatus', '==', 'pending']]),
+    ]);
 
     const userMap = new Map();
     for (const u of [...byReqStatus, ...byStatus]) {
@@ -124,13 +126,11 @@ export class UserRepository extends BaseRepository {
    * excluding pending or rejected ones.
    */
   async findApprovedOrganizers() {
+    // Filtering by role === 'organizer' captures all eligible active organizers in 1 query instead of 3
     const byRole = await this.find([['role', '==', 'organizer']]);
-    const byApprovedReq = await this.find([['organizerRequestStatus', '==', 'approved']]);
-    const byApprovedStatus = await this.find([['organizerStatus', '==', 'approved']]);
 
     const userMap = new Map();
-    for (const u of [...byRole, ...byApprovedReq, ...byApprovedStatus]) {
-      // Must have role === 'organizer' to be listed as an active approved organizer
+    for (const u of byRole) {
       if (u.role !== 'organizer') {
         continue;
       }

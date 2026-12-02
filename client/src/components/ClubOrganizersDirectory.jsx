@@ -69,18 +69,22 @@ export default function ClubOrganizersDirectory({ onNotify }) {
     }
   };
 
-  const fetchOrganizers = useCallback(async () => {
+  const fetchOrganizers = useCallback(async (force = false) => {
     try {
       setLoading(true);
       setError(null);
-      const data = await adminService.getApprovedOrganizers();
+      const data = await adminService.getApprovedOrganizers(force === true);
       setOrganizers(Array.isArray(data) ? data : []);
     } catch (err) {
+      const apiCode = err.response?.data?.error?.details?.code;
+      const isTimeout = err.code === 'ECONNABORTED' || String(err.message || '').toLowerCase().includes('timeout');
       const errMsg =
-        err.response?.data?.error?.message ||
-        err.response?.data?.message ||
-        err.message ||
-        'Failed to fetch organizers list';
+        apiCode === 'FIRESTORE_QUOTA_EXCEEDED' || err.response?.status === 503 || isTimeout
+          ? 'Database daily free quota has been temporarily reached. Please try again after the daily quota resets.'
+          : err.response?.data?.error?.message ||
+            err.response?.data?.message ||
+            err.message ||
+            'Failed to fetch organizers list';
       setError(errMsg);
     } finally {
       setLoading(false);
@@ -359,7 +363,7 @@ export default function ClubOrganizersDirectory({ onNotify }) {
               {/* Refresh Button */}
               <button
                 type="button"
-                onClick={fetchOrganizers}
+                onClick={() => fetchOrganizers(true)}
                 disabled={loading}
                 className="px-3 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-medium transition flex items-center gap-1 shadow-sm disabled:opacity-50"
                 title="Reload directory"
@@ -389,7 +393,7 @@ export default function ClubOrganizersDirectory({ onNotify }) {
             <h3 className="text-sm font-bold text-slate-800">Error Loading Organizers</h3>
             <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">{error}</p>
             <button
-              onClick={fetchOrganizers}
+              onClick={() => fetchOrganizers(true)}
               className="mt-4 px-4 py-1.5 bg-indigo-600 text-white rounded-lg text-xs font-semibold hover:bg-indigo-700 transition shadow-sm"
             >
               Try Again

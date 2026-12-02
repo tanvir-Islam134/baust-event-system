@@ -1,6 +1,11 @@
 import { db } from '../config/firebase.js';
 import {
   isQuotaExceededError,
+  isQuotaCooldownActive,
+  markQuotaExceeded,
+  clearQuotaCooldown,
+  createQuotaExceededError,
+  withFirestoreTimeout,
   docCacheKey,
   queryCacheKey,
   getCachedValue,
@@ -45,6 +50,24 @@ export class BaseRepository {
   }
 
   /**
+   * Shared fallback handler when Firestore rejects with quota exhaustion or times out.
+   * @private
+   */
+  _resolveReadFailure(err, key, contextLabel) {
+    if (isQuotaExceededError(err)) {
+      markQuotaExceeded();
+    }
+    if ((isQuotaExceededError(err) || err?.isFirestoreTimeout) && key) {
+      const stale = getStaleValue(key);
+      if (stale !== undefined) {
+        console.warn(`[Firestore] Using cached fallback for ${contextLabel}: ${err.message}`);
+        return stale;
+      }
+    }
+    throw err;
+  }
+
+  /**
    * Get a document by its ID.
    * @param {string} id
    * @returns {Promise<object|null>}
@@ -56,23 +79,28 @@ export class BaseRepository {
     if (cached !== undefined) {
       return cached;
     }
+    if (isQuotaCooldownActive()) {
+      const stale = getStaleValue(key);
+      if (stale !== undefined) {
+        return stale;
+      }
+      throw createQuotaExceededError();
+    }
 
     return coalesceRead(key, async () => {
       try {
         const docRef = this.collection.doc(id);
-        const snapshot = await docRef.get();
+        const snapshot = await withFirestoreTimeout(
+          docRef.get(),
+          undefined,
+          `${this.collectionName}/${id}`
+        );
+        clearQuotaCooldown();
         const result = snapshot.exists ? { id: snapshot.id, ...snapshot.data() } : null;
         setCachedValue(this.collectionName, key, result);
         return result;
       } catch (err) {
-        if (isQuotaExceededError(err)) {
-          const stale = getStaleValue(key);
-          if (stale !== undefined) {
-            console.warn(`[Firestore] Quota exceeded reading ${this.collectionName}/${id}; serving cached copy.`);
-            return stale;
-          }
-        }
-        throw err;
+        return this._resolveReadFailure(err, key, `${this.collectionName}/${id}`);
       }
     });
   }
@@ -90,6 +118,13 @@ export class BaseRepository {
       const cached = getCachedValue(this.collectionName, key);
       if (cached !== undefined) {
         return cached;
+      }
+      if (isQuotaCooldownActive()) {
+        const stale = getStaleValue(key);
+        if (stale !== undefined) {
+          return stale;
+        }
+        throw createQuotaExceededError();
       }
     }
 
@@ -112,7 +147,12 @@ export class BaseRepository {
       }
 
       try {
-        const snapshot = await query.get();
+        const snapshot = await withFirestoreTimeout(
+          query.get(),
+          undefined,
+          `${this.collectionName}.find`
+        );
+        clearQuotaCooldown();
         const docs = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
         if (canCache) setCachedValue(this.collectionName, key, docs);
         return docs;
@@ -134,7 +174,12 @@ export class BaseRepository {
               fallbackQuery = fallbackQuery.where(field, op, val);
             }
           }
-          const snapshot = await fallbackQuery.get();
+          const snapshot = await withFirestoreTimeout(
+            fallbackQuery.get(),
+            undefined,
+            `${this.collectionName}.findFallback`
+          );
+          clearQuotaCooldown();
           let docs = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
 
           const [field, direction] = options.orderBy;
@@ -163,14 +208,7 @@ export class BaseRepository {
           return docs;
         }
 
-        if (canCache && isQuotaExceededError(err)) {
-          const stale = getStaleValue(key);
-          if (stale !== undefined) {
-            console.warn(`[Firestore] Quota exceeded querying '${this.collectionName}'; serving cached results.`);
-            return stale;
-          }
-        }
-        throw err;
+        return this._resolveReadFailure(err, canCache ? key : null, `${this.collectionName}.find`);
       }
     };
 
@@ -203,6 +241,7 @@ export class BaseRepository {
     if (id) {
       const docRef = this.collection.doc(id);
       await docRef.set(payload);
+      clearQuotaCooldown();
       const created = { id, ...payload };
       invalidateCollectionCache(this.collectionName, id);
       setCachedValue(this.collectionName, docCacheKey(this.collectionName, id), created);
@@ -210,6 +249,7 @@ export class BaseRepository {
     }
 
     const docRef = await this.collection.add(payload);
+    clearQuotaCooldown();
     const created = { id: docRef.id, ...payload };
     invalidateCollectionCache(this.collectionName, docRef.id);
     setCachedValue(this.collectionName, docCacheKey(this.collectionName, docRef.id), created);
@@ -231,11 +271,12 @@ export class BaseRepository {
     const key = docCacheKey(this.collectionName, id);
     const prev = getStaleValue(key);
     await docRef.update(payload);
+    clearQuotaCooldown();
     invalidateCollectionCache(this.collectionName, id);
     try {
       return await this.findById(id);
     } catch (readErr) {
-      if (isQuotaExceededError(readErr)) {
+      if (isQuotaExceededError(readErr) || readErr?.isFirestoreTimeout) {
         const merged = { ...(prev || {}), id, ...payload };
         setCachedValue(this.collectionName, key, merged);
         return merged;
@@ -251,6 +292,7 @@ export class BaseRepository {
    */
   async delete(id) {
     await this.collection.doc(id).delete();
+    clearQuotaCooldown();
     invalidateCollectionCache(this.collectionName, id);
     return true;
   }
@@ -262,6 +304,7 @@ export class BaseRepository {
    */
   async runTransaction(updateFunction) {
     const result = await this.db.runTransaction(updateFunction);
+    clearQuotaCooldown();
     invalidateCollectionCache(this.collectionName);
     return result;
   }

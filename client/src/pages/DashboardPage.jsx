@@ -63,6 +63,9 @@ export default function DashboardPage({ defaultTab = null }) {
   // Admin: Organizers Directory count state & Pending requests count
   const [organizersCount, setOrganizersCount] = useState(0);
   const [adminRequestsCount, setAdminRequestsCount] = useState(0);
+  const [eventsLoadFailed, setEventsLoadFailed] = useState(false);
+  const [organizersLoadFailed, setOrganizersLoadFailed] = useState(false);
+  const [quotaWarningVisible, setQuotaWarningVisible] = useState(false);
 
   // Organizer: My Published Events state
   const [myEvents, setMyEvents] = useState([]);
@@ -121,13 +124,28 @@ export default function DashboardPage({ defaultTab = null }) {
     }
   };
 
+  const isQuotaOrTimeoutErr = (err) => {
+    const code = err?.response?.data?.error?.details?.code;
+    return (
+      code === 'FIRESTORE_QUOTA_EXCEEDED' ||
+      code === 'FIRESTORE_TIMEOUT' ||
+      err?.response?.status === 503 ||
+      err?.code === 'ECONNABORTED'
+    );
+  };
+
   const fetchMyEvents = useCallback(async () => {
     if (!isOrganizer && !isAdmin) return;
     try {
       setLoadingMyEvents(true);
       const data = await eventService.getMyEvents();
       setMyEvents(Array.isArray(data) ? data : []);
+      setEventsLoadFailed(false);
     } catch (err) {
+      if (isQuotaOrTimeoutErr(err)) {
+        setEventsLoadFailed(true);
+        setQuotaWarningVisible(true);
+      }
       console.warn('Failed to load organizer events:', err);
     } finally {
       setLoadingMyEvents(false);
@@ -152,7 +170,12 @@ export default function DashboardPage({ defaultTab = null }) {
     try {
       const data = await adminService.getApprovedOrganizers();
       setOrganizersCount(Array.isArray(data) ? data.length : 0);
+      setOrganizersLoadFailed(false);
     } catch (err) {
+      if (isQuotaOrTimeoutErr(err)) {
+        setOrganizersLoadFailed(true);
+        setQuotaWarningVisible(true);
+      }
       console.warn('Failed to load admin organizers count:', err);
     }
   }, [isAdmin]);
@@ -163,6 +186,9 @@ export default function DashboardPage({ defaultTab = null }) {
       const requests = await userService.getOrganizerRequests();
       setAdminRequestsCount(Array.isArray(requests) ? requests.length : 0);
     } catch (err) {
+      if (isQuotaOrTimeoutErr(err)) {
+        setQuotaWarningVisible(true);
+      }
       console.warn('Failed to load admin pending requests:', err);
     }
   }, [isAdmin]);
@@ -989,6 +1015,37 @@ export default function DashboardPage({ defaultTab = null }) {
           {/* Live In-Dashboard Notification Bar (Organizer, Participant & Admin) */}
           <DashboardNotificationBar user={user} onTabChange={handleTabChange} />
 
+          {/* Quota Notice Banner when Firestore Free Daily Read Limit is Reached */}
+          {quotaWarningVisible && (
+            <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center text-base font-bold flex-shrink-0">
+                  ⚠️
+                </div>
+                <div>
+                  <h4 className="text-sm font-bold text-[#14213D]">
+                    Database Daily Free Quota Temporarily Reached
+                  </h4>
+                  <p className="text-xs text-slate-700 mt-0.5">
+                    Live event and organizer counts are temporarily paused by Cloud Firestore free-tier daily quota limits. Your session stays signed in and live data will resume automatically after the daily quota resets.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setQuotaWarningVisible(false);
+                  fetchMyEvents();
+                  fetchAdminOrganizersCount();
+                  fetchAdminPendingRequests();
+                }}
+                className="px-3.5 py-2 bg-[#14213D] hover:bg-black text-[#FCA311] text-xs font-bold rounded-xl transition whitespace-nowrap self-end sm:self-auto cursor-pointer"
+              >
+                Retry Sync
+              </button>
+            </div>
+          )}
+
           {/* Stats Cards Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
             {/* Card 1: Events */}
@@ -1008,10 +1065,16 @@ export default function DashboardPage({ defaultTab = null }) {
               </div>
               <div className="mt-3">
                 <h3 className="text-2xl font-extrabold text-[#14213D]">
-                  {isAdmin || isOrganizer ? `${myEvents.length} ${isAdmin ? 'Events' : 'Created'}` : '4 Active'}
+                  {isAdmin || isOrganizer
+                    ? eventsLoadFailed
+                      ? 'Paused'
+                      : `${myEvents.length} ${isAdmin ? 'Events' : 'Created'}`
+                    : '4 Active'}
                 </h3>
                 <p className="text-xs text-slate-500 mt-1 font-medium">
-                  {isAdmin
+                  {eventsLoadFailed
+                    ? 'Awaiting Firestore quota reset'
+                    : isAdmin
                     ? 'Across all BAUST campus clubs'
                     : isOrganizer
                     ? `Linked to ${user?.clubAffiliation || 'your club'}`
@@ -1057,13 +1120,17 @@ export default function DashboardPage({ defaultTab = null }) {
               <div className="mt-3">
                 <h3 className="text-2xl font-extrabold text-[#14213D]">
                   {isAdmin
-                    ? `${organizersCount} Approved`
+                    ? organizersLoadFailed
+                      ? 'Paused'
+                      : `${organizersCount} Approved`
                     : isOrganizer
                     ? `${pendingRegistrations.length} Pending`
                     : `${myRegistrations.length} ${myRegistrations.length === 1 ? 'Pass' : 'Passes'}`}
                 </h3>
                 <p className="text-xs text-slate-500 mt-1 font-medium">
-                  {isAdmin
+                  {isAdmin && organizersLoadFailed
+                    ? 'Awaiting Firestore quota reset'
+                    : isAdmin
                     ? 'Active club organizers'
                     : isOrganizer
                     ? 'Applications to review'

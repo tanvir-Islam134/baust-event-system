@@ -20,10 +20,13 @@ const COLLECTION_TTL_MS = {
 const DEFAULT_TTL_MS = 15_000;
 const STALE_MAX_AGE_MS = 15 * 60_000;
 const MAX_CACHE_ENTRIES = 500;
+const FIRESTORE_OP_TIMEOUT_MS = 7_500;
+const QUOTA_COOLDOWN_MS = 30_000;
 
 const freshCache = new Map();
 const staleCache = new Map();
 const inflightReads = new Map();
+let quotaCooldownUntil = 0;
 
 export const isQuotaExceededError = (err) => {
   if (!err) return false;
@@ -32,6 +35,42 @@ export const isQuotaExceededError = (err) => {
   }
   const msg = `${err.message || ''} ${err.details || ''}`.toLowerCase();
   return msg.includes('resource_exhausted') || msg.includes('quota exceeded');
+};
+
+export const isQuotaCooldownActive = () => Date.now() < quotaCooldownUntil;
+
+export const markQuotaExceeded = () => {
+  quotaCooldownUntil = Date.now() + QUOTA_COOLDOWN_MS;
+};
+
+export const clearQuotaCooldown = () => {
+  quotaCooldownUntil = 0;
+};
+
+export const createQuotaExceededError = (
+  message = '8 RESOURCE_EXHAUSTED: Firestore daily quota cooldown active.'
+) => {
+  const err = new Error(message);
+  err.code = 8;
+  err.isQuotaCooldown = true;
+  return err;
+};
+
+export const withFirestoreTimeout = (promise, timeoutMs = FIRESTORE_OP_TIMEOUT_MS, label = 'Firestore operation') => {
+  let timer = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new Error(`${label} timed out after ${timeoutMs}ms`);
+      err.statusCode = 503;
+      err.isFirestoreTimeout = true;
+      err.details = { code: 'FIRESTORE_TIMEOUT' };
+      reject(err);
+    }, timeoutMs);
+  });
+
+  return Promise.race([Promise.resolve(promise), timeoutPromise]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
 };
 
 const getTtlForCollection = (collection) => COLLECTION_TTL_MS[collection] ?? DEFAULT_TTL_MS;
@@ -138,4 +177,5 @@ export const clearAllFirestoreCaches = () => {
   freshCache.clear();
   staleCache.clear();
   inflightReads.clear();
+  clearQuotaCooldown();
 };
