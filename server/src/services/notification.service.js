@@ -1,5 +1,6 @@
 import { notificationRepository } from '../repositories/notification.repository.js';
 import NotificationModel from '../models/Notification.model.js';
+import { isQuotaExceededError } from '../utils/firestoreResilience.js';
 
 /**
  * Shared persistence helper for saving notification records across Firestore & optional Mongoose.
@@ -141,13 +142,21 @@ export const createParticipantBroadcastNotification = async ({
  * Get role-scoped notifications for any authenticated user (admin, organizer, participant).
  */
 export const getUserNotifications = async ({ uid, role, unreadOnly = false } = {}) => {
-  const notifications = await notificationRepository.findUserNotifications({
-    uid,
-    role,
-    unreadOnly,
-  });
-  const unreadCount = notifications.filter((n) => !n.isRead).length;
-  return { notifications, unreadCount };
+  try {
+    const notifications = await notificationRepository.findUserNotifications({
+      uid,
+      role,
+      unreadOnly,
+    });
+    const unreadCount = notifications.filter((n) => !n.isRead).length;
+    return { notifications, unreadCount };
+  } catch (err) {
+    if (isQuotaExceededError(err)) {
+      console.warn('[NotificationService] Firestore quota exceeded fetching notifications; returning empty list.');
+      return { notifications: [], unreadCount: 0, quotaDegraded: true };
+    }
+    throw err;
+  }
 };
 
 export const getAdminNotifications = async ({ unreadOnly = false } = {}) => {

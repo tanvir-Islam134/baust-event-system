@@ -155,7 +155,7 @@ export const AuthProvider = ({ children }) => {
     const handleFocusOrVisible = () => {
       if (document.visibilityState && document.visibilityState !== 'visible') return;
       if (!sessionStorage.getItem('token')) return;
-      if (Date.now() - lastSyncAtRef.current > 5000) {
+      if (Date.now() - lastSyncAtRef.current > 60000) {
         refreshUser();
       }
     };

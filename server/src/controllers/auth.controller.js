@@ -61,7 +61,7 @@ export const getMe = async (req, res, next) => {
   try {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.setHeader('Pragma', 'no-cache');
-    const authData = await authService.getCurrentUserProfileWithToken(req.user.uid);
+    const authData = await authService.getCurrentUserProfileWithToken(req.user.uid, req.user);
 
     res.status(200).json({
       success: true,

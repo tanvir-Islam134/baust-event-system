@@ -1,4 +1,5 @@
 import { BaseRepository } from './base.repository.js';
+import { isQuotaExceededError } from '../utils/firestoreResilience.js';
 
 export class NotificationRepository extends BaseRepository {
   constructor() {
@@ -32,9 +33,42 @@ export class NotificationRepository extends BaseRepository {
    */
   async findUserNotifications({ uid, role, unreadOnly = false } = {}) {
     if (!uid && role !== 'admin') return [];
-    const all = await this.findAll();
 
-    return all
+    // Use targeted filtered queries instead of scanning the entire collection
+    const queries = [];
+    if (role === 'admin') {
+      queries.push(this.find([['recipientRole', '==', 'admin']], { limit: 60 }));
+      if (uid) {
+        queries.push(this.find([['recipientId', '==', uid]], { limit: 30 }));
+      }
+    } else {
+      if (uid) {
+        queries.push(this.find([['recipientId', '==', uid]], { limit: 40 }));
+      }
+      if (role) {
+        queries.push(this.find([['recipientRole', '==', role]], { limit: 40 }));
+      }
+    }
+
+    let combined = [];
+    try {
+      const batches = await Promise.all(queries);
+      const dedup = new Map();
+      for (const batch of batches) {
+        for (const item of batch || []) {
+          if (item?.id) dedup.set(item.id, item);
+        }
+      }
+      combined = Array.from(dedup.values());
+    } catch (err) {
+      if (isQuotaExceededError(err)) {
+        console.warn('[NotificationRepository] Quota exceeded fetching notifications; returning empty feed.');
+        return [];
+      }
+      throw err;
+    }
+
+    return combined
       .filter((n) => {
         if (role === 'admin') {
           return (n.recipientRole || 'admin') === 'admin' || n.recipientId === uid;

@@ -35,8 +35,13 @@ jobs:
           node --check server/src/app.js
           node --check server/src/server.js
           node --check server/src/config/admin.js
+          node --check server/src/utils/firestoreResilience.js
+          node --check server/src/repositories/base.repository.js
+          node --check server/src/repositories/notification.repository.js
           node --check server/src/services/auth.service.js
+          node --check server/src/services/notification.service.js
           node --check server/src/middlewares/auth.middleware.js
+          node --check server/src/middlewares/errorHandler.js
           node --check server/src/services/user.service.js
 
       - name: Build Frontend Production Bundle

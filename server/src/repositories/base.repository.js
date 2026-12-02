@@ -1,4 +1,14 @@
 import { db } from '../config/firebase.js';
+import {
+  isQuotaExceededError,
+  docCacheKey,
+  queryCacheKey,
+  getCachedValue,
+  getStaleValue,
+  setCachedValue,
+  invalidateCollectionCache,
+  coalesceRead,
+} from '../utils/firestoreResilience.js';
 
 /**
  * BaseRepository encapsulates Cloud Firestore document operations.
@@ -40,12 +50,31 @@ export class BaseRepository {
    * @returns {Promise<object|null>}
    */
   async findById(id) {
-    const docRef = this.collection.doc(id);
-    const snapshot = await docRef.get();
-    if (!snapshot.exists) {
-      return null;
+    if (!id) return null;
+    const key = docCacheKey(this.collectionName, id);
+    const cached = getCachedValue(this.collectionName, key);
+    if (cached !== undefined) {
+      return cached;
     }
-    return { id: snapshot.id, ...snapshot.data() };
+
+    return coalesceRead(key, async () => {
+      try {
+        const docRef = this.collection.doc(id);
+        const snapshot = await docRef.get();
+        const result = snapshot.exists ? { id: snapshot.id, ...snapshot.data() } : null;
+        setCachedValue(this.collectionName, key, result);
+        return result;
+      } catch (err) {
+        if (isQuotaExceededError(err)) {
+          const stale = getStaleValue(key);
+          if (stale !== undefined) {
+            console.warn(`[Firestore] Quota exceeded reading ${this.collectionName}/${id}; serving cached copy.`);
+            return stale;
+          }
+        }
+        throw err;
+      }
+    });
   }
 
   /**
@@ -55,74 +84,97 @@ export class BaseRepository {
    * @returns {Promise<Array<object>>}
    */
   async find(filters = [], options = {}) {
-    let query = this.collection;
-    for (const [field, op, val] of filters) {
-      if (val !== undefined) {
-        query = query.where(field, op, val);
+    const canCache = !options.startAfter;
+    const key = canCache ? queryCacheKey(this.collectionName, filters, options) : null;
+    if (canCache) {
+      const cached = getCachedValue(this.collectionName, key);
+      if (cached !== undefined) {
+        return cached;
       }
     }
-    if (options.orderBy) {
-      const [field, direction] = options.orderBy;
-      query = query.orderBy(field, direction || 'asc');
-    }
-    if (options.startAfter) {
-      query = query.startAfter(options.startAfter);
-    }
-    if (options.limit) {
-      query = query.limit(options.limit);
-    }
 
-    try {
-      const snapshot = await query.get();
-      return snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-    } catch (err) {
-      // If Firestore reports a missing composite index (code 9 / FAILED_PRECONDITION),
-      // gracefully fallback to executing without orderBy in Firestore and sort in-memory in Node.js
-      const isIndexError =
-        err.code === 9 ||
-        (typeof err.message === 'string' && err.message.toLowerCase().includes('requires an index')) ||
-        (typeof err.details === 'string' && err.details.toLowerCase().includes('requires an index'));
+    const executeQuery = async () => {
+      let query = this.collection;
+      for (const [field, op, val] of filters) {
+        if (val !== undefined) {
+          query = query.where(field, op, val);
+        }
+      }
+      if (options.orderBy) {
+        const [field, direction] = options.orderBy;
+        query = query.orderBy(field, direction || 'asc');
+      }
+      if (options.startAfter) {
+        query = query.startAfter(options.startAfter);
+      }
+      if (options.limit) {
+        query = query.limit(options.limit);
+      }
 
-      if (options.orderBy && isIndexError) {
-        console.warn(
-          `[Firestore] Missing composite index for collection '${this.collectionName}'. Falling back to in-memory sorting.`
-        );
-        let fallbackQuery = this.collection;
-        for (const [field, op, val] of filters) {
-          if (val !== undefined) {
-            fallbackQuery = fallbackQuery.where(field, op, val);
+      try {
+        const snapshot = await query.get();
+        const docs = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+        if (canCache) setCachedValue(this.collectionName, key, docs);
+        return docs;
+      } catch (err) {
+        // If Firestore reports a missing composite index (code 9 / FAILED_PRECONDITION),
+        // gracefully fallback to executing without orderBy in Firestore and sort in-memory in Node.js
+        const isIndexError =
+          err.code === 9 ||
+          (typeof err.message === 'string' && err.message.toLowerCase().includes('requires an index')) ||
+          (typeof err.details === 'string' && err.details.toLowerCase().includes('requires an index'));
+
+        if (options.orderBy && isIndexError) {
+          console.warn(
+            `[Firestore] Missing composite index for collection '${this.collectionName}'. Falling back to in-memory sorting.`
+          );
+          let fallbackQuery = this.collection;
+          for (const [field, op, val] of filters) {
+            if (val !== undefined) {
+              fallbackQuery = fallbackQuery.where(field, op, val);
+            }
+          }
+          const snapshot = await fallbackQuery.get();
+          let docs = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+
+          const [field, direction] = options.orderBy;
+          const dir = (direction || 'asc').toLowerCase();
+          docs.sort((a, b) => {
+            let valA = a[field];
+            let valB = b[field];
+
+            if (valA?.toDate && typeof valA.toDate === 'function') valA = valA.toDate();
+            if (valB?.toDate && typeof valB.toDate === 'function') valB = valB.toDate();
+            if (typeof valA === 'string' && !isNaN(Date.parse(valA))) valA = new Date(valA);
+            if (typeof valB === 'string' && !isNaN(Date.parse(valB))) valB = new Date(valB);
+
+            if (valA == null && valB == null) return 0;
+            if (valA == null) return dir === 'asc' ? 1 : -1;
+            if (valB == null) return dir === 'asc' ? -1 : 1;
+            if (valA < valB) return dir === 'asc' ? -1 : 1;
+            if (valA > valB) return dir === 'asc' ? 1 : -1;
+            return 0;
+          });
+
+          if (options.limit) {
+            docs = docs.slice(0, options.limit);
+          }
+          if (canCache) setCachedValue(this.collectionName, key, docs);
+          return docs;
+        }
+
+        if (canCache && isQuotaExceededError(err)) {
+          const stale = getStaleValue(key);
+          if (stale !== undefined) {
+            console.warn(`[Firestore] Quota exceeded querying '${this.collectionName}'; serving cached results.`);
+            return stale;
           }
         }
-        const snapshot = await fallbackQuery.get();
-        let docs = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-
-        const [field, direction] = options.orderBy;
-        const dir = (direction || 'asc').toLowerCase();
-        docs.sort((a, b) => {
-          let valA = a[field];
-          let valB = b[field];
-
-          // Handle Date strings or Firestore timestamps
-          if (valA?.toDate && typeof valA.toDate === 'function') valA = valA.toDate();
-          if (valB?.toDate && typeof valB.toDate === 'function') valB = valB.toDate();
-          if (typeof valA === 'string' && !isNaN(Date.parse(valA))) valA = new Date(valA);
-          if (typeof valB === 'string' && !isNaN(Date.parse(valB))) valB = new Date(valB);
-
-          if (valA == null && valB == null) return 0;
-          if (valA == null) return dir === 'asc' ? 1 : -1;
-          if (valB == null) return dir === 'asc' ? -1 : 1;
-          if (valA < valB) return dir === 'asc' ? -1 : 1;
-          if (valA > valB) return dir === 'asc' ? 1 : -1;
-          return 0;
-        });
-
-        if (options.limit) {
-          docs = docs.slice(0, options.limit);
-        }
-        return docs;
+        throw err;
       }
-      throw err;
-    }
+    };
+
+    return canCache ? coalesceRead(key, executeQuery) : executeQuery();
   }
 
   /**
@@ -151,11 +203,17 @@ export class BaseRepository {
     if (id) {
       const docRef = this.collection.doc(id);
       await docRef.set(payload);
-      return { id, ...payload };
+      const created = { id, ...payload };
+      invalidateCollectionCache(this.collectionName, id);
+      setCachedValue(this.collectionName, docCacheKey(this.collectionName, id), created);
+      return created;
     }
 
     const docRef = await this.collection.add(payload);
-    return { id: docRef.id, ...payload };
+    const created = { id: docRef.id, ...payload };
+    invalidateCollectionCache(this.collectionName, docRef.id);
+    setCachedValue(this.collectionName, docCacheKey(this.collectionName, docRef.id), created);
+    return created;
   }
 
   /**
@@ -170,8 +228,20 @@ export class BaseRepository {
       ...data,
       updatedAt: new Date(),
     };
+    const key = docCacheKey(this.collectionName, id);
+    const prev = getStaleValue(key);
     await docRef.update(payload);
-    return this.findById(id);
+    invalidateCollectionCache(this.collectionName, id);
+    try {
+      return await this.findById(id);
+    } catch (readErr) {
+      if (isQuotaExceededError(readErr)) {
+        const merged = { ...(prev || {}), id, ...payload };
+        setCachedValue(this.collectionName, key, merged);
+        return merged;
+      }
+      throw readErr;
+    }
   }
 
   /**
@@ -181,6 +251,7 @@ export class BaseRepository {
    */
   async delete(id) {
     await this.collection.doc(id).delete();
+    invalidateCollectionCache(this.collectionName, id);
     return true;
   }
 
@@ -190,6 +261,8 @@ export class BaseRepository {
    * @returns {Promise<any>}
    */
   async runTransaction(updateFunction) {
-    return this.db.runTransaction(updateFunction);
+    const result = await this.db.runTransaction(updateFunction);
+    invalidateCollectionCache(this.collectionName);
+    return result;
   }
 }

@@ -89,14 +89,17 @@ export default function DashboardNotificationBar({ user, onTabChange }) {
   const [showAll, setShowAll] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const syncedRoleNotifIdsRef = useRef(new Set());
+  const lastFocusSyncAtRef = useRef(0);
+  const userRef = useRef(user);
+  userRef.current = user;
 
   const userId = user?.uid || user?.id;
   const role = user?.role || 'participant';
 
-  const fetchNotifications = useCallback(async () => {
+  const fetchNotifications = useCallback(async (force = false) => {
     if (!userId && !role) return;
     try {
-      const res = await notificationService.getNotifications();
+      const res = await notificationService.getNotifications({ unreadOnly: false, force: force === true });
       const list = Array.isArray(res?.data) ? res.data : [];
       setNotifications(list);
       setUnreadCount(
@@ -132,16 +135,19 @@ export default function DashboardNotificationBar({ user, onTabChange }) {
   }, [userId, role]);
 
   useEffect(() => {
-    if (!user) return;
-    fetchNotifications();
+    if (!userId) return;
+    fetchNotifications(false);
 
-    const handleSync = () => fetchNotifications();
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') fetchNotifications();
+    const handleSync = () => fetchNotifications(true);
+    const handleFocusOrVisibility = () => {
+      if (document.hidden) return;
+      if (Date.now() - lastFocusSyncAtRef.current < 30_000) return;
+      lastFocusSyncAtRef.current = Date.now();
+      fetchNotifications(false);
     };
     window.addEventListener('baust:notifications-updated', handleSync);
-    window.addEventListener('focus', handleSync);
-    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', handleFocusOrVisibility);
+    document.addEventListener('visibilitychange', handleFocusOrVisibility);
 
     let socket = null;
     let isMounted = true;
@@ -156,11 +162,12 @@ export default function DashboardNotificationBar({ user, onTabChange }) {
           if (!isMounted || !io) return;
           const socketUrl = import.meta.env.VITE_SERVER_URL || 'http://localhost:5000';
           socket = io(socketUrl, { withCredentials: true, autoConnect: true });
+          const currentUser = userRef.current || { uid: userId, id: userId, role };
 
           if (role === 'admin') {
-            socket.emit('join_admin_room', user);
+            socket.emit('join_admin_room', currentUser);
           }
-          socket.emit('join_user_room', user);
+          socket.emit('join_user_room', currentUser);
 
           const events = [
             'new_organizer_request',
@@ -175,7 +182,7 @@ export default function DashboardNotificationBar({ user, onTabChange }) {
           events.forEach((evt) => {
             socket.on(evt, () => {
               if (!isMounted) return;
-              fetchNotifications();
+              fetchNotifications(true);
               if (evt === 'organizer_status_updated') {
                 window.dispatchEvent(new Event('auth:sync-session'));
               }
@@ -185,16 +192,18 @@ export default function DashboardNotificationBar({ user, onTabChange }) {
         .catch(() => {});
     }
 
-    const interval = setInterval(fetchNotifications, 30000);
+    const interval = setInterval(() => {
+      if (!document.hidden) fetchNotifications(false);
+    }, 120_000);
     return () => {
       isMounted = false;
       clearInterval(interval);
       window.removeEventListener('baust:notifications-updated', handleSync);
-      window.removeEventListener('focus', handleSync);
-      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', handleFocusOrVisibility);
+      document.removeEventListener('visibilitychange', handleFocusOrVisibility);
       if (socket) socket.disconnect();
     };
-  }, [user, role, fetchNotifications]);
+  }, [userId, role, fetchNotifications]);
 
   const handleMarkAsRead = async (id, e) => {
     if (e) e.stopPropagation();

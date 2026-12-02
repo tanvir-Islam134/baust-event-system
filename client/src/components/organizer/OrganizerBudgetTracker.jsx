@@ -128,8 +128,10 @@ export default function OrganizerBudgetTracker() {
     if (!selectedEventId) return;
     fetchBudgetData(selectedEventId, false);
     const interval = setInterval(() => {
-      fetchBudgetData(selectedEventId, true);
-    }, 15000);
+      if (!document.hidden) {
+        fetchBudgetData(selectedEventId, true);
+      }
+    }, 60000);
     return () => clearInterval(interval);
   }, [selectedEventId, fetchBudgetData]);
 

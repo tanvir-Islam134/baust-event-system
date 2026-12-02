@@ -175,8 +175,10 @@ export default function DashboardPage({ defaultTab = null }) {
     fetchPendingRegistrations();
   }, [fetchPendingRegistrations]);
 
+  const currentUserId = user?.uid || user?.id;
+
   const fetchMyRegistrations = useCallback(async () => {
-    if (!user) return;
+    if (!currentUserId) return;
     try {
       setLoadingMyRegistrations(true);
       const data = await registrationService.getMyRegistrations();
@@ -186,7 +188,7 @@ export default function DashboardPage({ defaultTab = null }) {
     } finally {
       setLoadingMyRegistrations(false);
     }
-  }, [user]);
+  }, [currentUserId]);
 
   useEffect(() => {
     fetchMyRegistrations();
@@ -288,9 +290,12 @@ export default function DashboardPage({ defaultTab = null }) {
     fetchAdminPendingRequests();
   }, [fetchAdminOrganizersCount, fetchAdminPendingRequests]);
 
+  const userRef = useRef(user);
+  userRef.current = user;
+
   // Real-time Socket.io listener for event approval status changes (reflects immediately on Organizer view)
   useEffect(() => {
-    if (!user) return;
+    if (!currentUserId) return;
 
     let socket = null;
     let isMounted = true;
@@ -308,7 +313,7 @@ export default function DashboardPage({ defaultTab = null }) {
         const socketUrl = import.meta.env.VITE_SERVER_URL || 'http://localhost:5000';
         socket = io(socketUrl, { withCredentials: true, autoConnect: true });
 
-        socket.emit('join_user_room', user);
+        socket.emit('join_user_room', userRef.current || { uid: currentUserId, id: currentUserId });
 
         socket.on('event_status_updated', (data) => {
           if (!isMounted) return;
@@ -326,8 +331,8 @@ export default function DashboardPage({ defaultTab = null }) {
           if (!isMounted) return;
           if (data?.status === 'rejected') {
             setRejectionDismissed(false);
-            if (user?.uid || user?.id) {
-              localStorage.removeItem(`baust_rejection_ack_${user.uid || user.id}`);
+            if (currentUserId) {
+              localStorage.removeItem(`baust_rejection_ack_${currentUserId}`);
             }
           }
           if (refreshUser) await refreshUser();
@@ -345,7 +350,7 @@ export default function DashboardPage({ defaultTab = null }) {
       isMounted = false;
       if (socket) socket.disconnect();
     };
-  }, [user, fetchMyEvents]);
+  }, [currentUserId, fetchMyEvents]);
 
   const handleEventCreated = (created) => {
     const createdTitle = created?.title || created?.eventName || 'Your event';

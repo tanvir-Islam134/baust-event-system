@@ -3,6 +3,7 @@ import { auth as firebaseAuth } from '../config/firebase.js';
 import { userRepository } from '../repositories/user.repository.js';
 import { formatUserResponse } from './user.service.js';
 import { AppError } from '../middlewares/errorHandler.js';
+import { isQuotaExceededError } from '../utils/firestoreResilience.js';
 import {
   FIXED_ADMIN_EMAILS,
   normalizeEmail,
@@ -11,6 +12,34 @@ import {
 } from '../config/admin.js';
 
 export { FIXED_ADMIN_EMAILS, isAuthorizedAdminEmail };
+
+/**
+ * Construct a constrained profile from a verified Firebase/JWT token when Firestore
+ * hits daily Spark read/write quota so login and active sessions keep working safely.
+ */
+const buildTokenVerifiedFallbackUser = ({ uid, email, name = null, picture = null, isAdminEmail = false }) => {
+  const role = enforceAdminRoleEligibility(email, isAdminEmail ? 'admin' : 'participant');
+  return {
+    id: uid,
+    uid,
+    email,
+    name: name || (email ? email.split('@')[0] : 'BAUST User'),
+    role,
+    photoURL: picture || null,
+    department: null,
+    studentId: null,
+    mobileNumber: null,
+    batch: null,
+    section: null,
+    level: null,
+    term: null,
+    clubAffiliation: null,
+    organizerRequestStatus: 'none',
+    organizerStatus: 'none',
+    organizerRejectionReason: null,
+    _quotaDegraded: true,
+  };
+};
 
 /**
  * Demote any stored account still carrying 'admin' in Firestore if its email is no longer allowlisted.
@@ -25,7 +54,49 @@ const demoteUnauthorizedAdminRecord = async (user, uid) => {
     updates.organizerRequestStatus = 'none';
     updates.organizerStatus = 'none';
   }
-  return userRepository.update(uid, updates);
+  try {
+    return await userRepository.update(uid, updates);
+  } catch (err) {
+    if (!isQuotaExceededError(err)) throw err;
+    console.warn(`[AuthService] Quota exceeded demoting ${user.email}; enforcing participant role in-memory.`);
+    return { ...user, ...updates };
+  }
+};
+
+/**
+ * Shared loader for `/auth/me` profile endpoints with graceful fallback when Firestore quota is exhausted.
+ */
+const resolveUserProfileOrFallback = async (uid, fallbackUser = null) => {
+  let user;
+  try {
+    user = await userRepository.findById(uid);
+  } catch (err) {
+    if (!isQuotaExceededError(err) || !fallbackUser) {
+      throw err;
+    }
+    console.warn(`[AuthService] Firestore quota exceeded loading profile ${uid}; using verified token fallback.`);
+    const fallbackRole = enforceAdminRoleEligibility(fallbackUser.email, fallbackUser.role);
+    const normalizedEmail = fallbackUser.email ? normalizeEmail(fallbackUser.email) : fallbackUser.email;
+    return {
+      user: {
+        ...fallbackUser,
+        id: fallbackUser.uid || uid,
+        uid: fallbackUser.uid || uid,
+        email: normalizedEmail,
+        name: fallbackUser.name || (normalizedEmail ? normalizedEmail.split('@')[0] : 'BAUST User'),
+        role: fallbackRole,
+        _quotaDegraded: true,
+      },
+      effectiveRole: fallbackRole,
+    };
+  }
+
+  if (!user) {
+    throw new AppError('User profile not found in database', 404);
+  }
+  const syncedUser = await demoteUnauthorizedAdminRecord(user, uid);
+  const effectiveRole = enforceAdminRoleEligibility(syncedUser.email, syncedUser.role);
+  return { user: syncedUser, effectiveRole };
 };
 
 /**
@@ -97,53 +168,73 @@ export const verifyFirebaseTokenAndLogin = async (firebaseToken, options = {}) =
     );
   }
 
-  // Check if user already exists in Firestore
-  let user = await userRepository.findById(uid);
+  // Check if user already exists in Firestore (degrade gracefully to verified token profile on quota exhaustion)
+  let user = null;
+  try {
+    user = await userRepository.findById(uid);
 
-  if (!user) {
-    // New user: Admin email gets 'admin', all other accounts strictly start as 'participant'
-    const finalRole = isAdminEmail ? 'admin' : 'participant';
-    const finalName = tokenName || email.split('@')[0] || 'BAUST User';
+    if (!user) {
+      // New user: Admin email gets 'admin', all other accounts strictly start as 'participant'
+      const finalRole = isAdminEmail ? 'admin' : 'participant';
+      const finalName = tokenName || email.split('@')[0] || 'BAUST User';
 
-    user = await userRepository.upsertUser(uid, {
-      name: finalName,
-      email: normalizedEmail,
-      role: finalRole,
-      photoURL: tokenPicture || null,
-      department: null,
-      studentId: null,
-      mobileNumber: null,
-      batch: null,
-      section: null,
-      level: null,
-      term: null,
-      clubAffiliation: null,
-      organizerRequestStatus: 'none',
-      organizerStatus: 'none',
-      organizerRejectionReason: null,
-    });
-  } else {
-    const updates = {};
-    // Ensure fixed admin email always has admin role in database
-    if (isAdminEmail && user.role !== 'admin') {
-      updates.role = 'admin';
-      user.role = 'admin';
-    }
-    // Demote any non-admin email that previously had admin role
-    if (!isAdminEmail && user.role === 'admin') {
-      updates.role = 'participant';
-      user.role = 'participant';
-      if (!user.clubAffiliation && (user.organizerRequestStatus === 'approved' || user.organizerStatus === 'approved')) {
-        updates.organizerRequestStatus = 'none';
-        updates.organizerStatus = 'none';
+      user = await userRepository.upsertUser(uid, {
+        name: finalName,
+        email: normalizedEmail,
+        role: finalRole,
+        photoURL: tokenPicture || null,
+        department: null,
+        studentId: null,
+        mobileNumber: null,
+        batch: null,
+        section: null,
+        level: null,
+        term: null,
+        clubAffiliation: null,
+        organizerRequestStatus: 'none',
+        organizerStatus: 'none',
+        organizerRejectionReason: null,
+      });
+    } else {
+      const updates = {};
+      // Ensure fixed admin email always has admin role in database
+      if (isAdminEmail && user.role !== 'admin') {
+        updates.role = 'admin';
+        user.role = 'admin';
+      }
+      // Demote any non-admin email that previously had admin role
+      if (!isAdminEmail && user.role === 'admin') {
+        updates.role = 'participant';
+        user.role = 'participant';
+        if (!user.clubAffiliation && (user.organizerRequestStatus === 'approved' || user.organizerStatus === 'approved')) {
+          updates.organizerRequestStatus = 'none';
+          updates.organizerStatus = 'none';
+          user.organizerRequestStatus = 'none';
+          user.organizerStatus = 'none';
+        }
+      }
+      // If user doesn't have a photoURL yet, populate with Google profile picture
+      if (!user.photoURL && tokenPicture) {
+        updates.photoURL = tokenPicture;
+        user.photoURL = tokenPicture;
+      }
+      if (Object.keys(updates).length > 0) {
+        user = await userRepository.update(uid, updates);
       }
     }
-    // If user doesn't have a photoURL yet, populate with Google profile picture
-    if (!user.photoURL && tokenPicture) {
-      updates.photoURL = tokenPicture;
+  } catch (dbError) {
+    if (!isQuotaExceededError(dbError)) {
+      throw dbError;
     }
-    if (Object.keys(updates).length > 0) {
-      user = await userRepository.update(uid, updates);
+    console.warn(`[AuthService] Firestore quota exceeded during login for ${normalizedEmail}; using token-verified fallback profile.`);
+    if (!user) {
+      user = buildTokenVerifiedFallbackUser({
+        uid,
+        email: normalizedEmail,
+        name: tokenName,
+        picture: tokenPicture,
+        isAdminEmail,
+      });
     }
   }
 
@@ -294,28 +385,20 @@ export const verifyFirebaseTokenAndRegister = async (firebaseToken, registration
 /**
  * Retrieve current user profile by UID.
  * @param {string} uid
+ * @param {object|null} [fallbackUser=null]
  */
-export const getCurrentUserProfile = async (uid) => {
-  const user = await userRepository.findById(uid);
-  if (!user) {
-    throw new AppError('User profile not found in database', 404);
-  }
-  const syncedUser = await demoteUnauthorizedAdminRecord(user, uid);
-  const effectiveRole = enforceAdminRoleEligibility(syncedUser.email, syncedUser.role);
-  return formatUserResponse(syncedUser, effectiveRole);
+export const getCurrentUserProfile = async (uid, fallbackUser = null) => {
+  const { user, effectiveRole } = await resolveUserProfileOrFallback(uid, fallbackUser);
+  return formatUserResponse(user, effectiveRole);
 };
 
 /**
  * Retrieve current user profile by UID along with a freshly signed JWT
  * reflecting the user's latest role stored in Firestore.
  * @param {string} uid
+ * @param {object|null} [fallbackUser=null]
  */
-export const getCurrentUserProfileWithToken = async (uid) => {
-  const user = await userRepository.findById(uid);
-  if (!user) {
-    throw new AppError('User profile not found in database', 404);
-  }
-  const syncedUser = await demoteUnauthorizedAdminRecord(user, uid);
-  const effectiveRole = enforceAdminRoleEligibility(syncedUser.email, syncedUser.role);
-  return generateAuthResponse(syncedUser, uid, effectiveRole);
+export const getCurrentUserProfileWithToken = async (uid, fallbackUser = null) => {
+  const { user, effectiveRole } = await resolveUserProfileOrFallback(uid, fallbackUser);
+  return generateAuthResponse(user, uid, effectiveRole);
 };

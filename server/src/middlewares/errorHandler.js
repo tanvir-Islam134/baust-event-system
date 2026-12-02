@@ -1,4 +1,5 @@
 import { ZodError } from 'zod';
+import { isQuotaExceededError } from '../utils/firestoreResilience.js';
 
 /**
  * Custom application error class for structured errors with HTTP status codes.
@@ -32,6 +33,10 @@ export const errorHandler = (err, req, res, next) => {
       path: e.path.join('.'),
       message: e.message,
     }));
+  } else if (isQuotaExceededError(err)) {
+    statusCode = 503;
+    message = 'Database daily free quota has been temporarily reached. Please try again shortly.';
+    details = { code: 'FIRESTORE_QUOTA_EXCEEDED' };
   }
 
   // Log non-operational server errors in console

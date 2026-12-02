@@ -4,6 +4,7 @@ import { admin } from '../config/firebase.js';
 import { userRepository } from '../repositories/user.repository.js';
 import { isUserProfileComplete } from '../services/user.service.js';
 import { enforceAdminRoleEligibility } from '../config/admin.js';
+import { isQuotaExceededError } from '../utils/firestoreResilience.js';
 
 export const hasConfiguredFirebase = () =>
   Boolean(
@@ -45,7 +46,21 @@ const syncPayloadWithDatabase = async (
     };
   }
 
-  const dbUser = await findUserById(decoded.uid);
+  let dbUser;
+  try {
+    dbUser = await findUserById(decoded.uid);
+  } catch (err) {
+    if (!isQuotaExceededError(err)) {
+      throw err;
+    }
+    const safeRole = enforceAdminRoleEligibility(decoded?.email, normalizeRole(decoded?.role));
+    return {
+      ...decoded,
+      role: safeRole,
+      _dbSynced: false,
+      _quotaDegraded: true,
+    };
+  }
   if (!dbUser) {
     return null;
   }
