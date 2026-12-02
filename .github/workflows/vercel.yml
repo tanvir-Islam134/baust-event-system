@@ -39,6 +39,7 @@ jobs:
           node --check server/src/utils/firestoreResilience.js
           node --check server/src/repositories/base.repository.js
           node --check server/src/repositories/user.repository.js
+          node --check server/src/repositories/event.repository.js
           node --check server/src/repositories/notification.repository.js
           node --check server/src/services/auth.service.js
           node --check server/src/services/notification.service.js

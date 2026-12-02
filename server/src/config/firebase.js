@@ -36,9 +36,10 @@ try {
   db = admin.firestore();
   if (db && typeof db.settings === 'function') {
     try {
-      // Remove RESOURCE_EXHAUSTED (code 8) from automatic SDK retry loops and bound RPC timeout
-      // so quota exhaustion fails fast (<1s) instead of hanging 25-60s per Firestore request.
+      // Remove RESOURCE_EXHAUSTED (code 8) from automatic SDK retry loops, prefer HTTP/1.1 REST
+      // on Vercel serverless functions, and bound RPC timeout so quota exhaustion fails fast.
       db.settings({
+        preferRest: true,
         ignoreUndefinedProperties: true,
         clientConfig: {
           interfaces: {

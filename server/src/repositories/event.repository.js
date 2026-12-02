@@ -1,5 +1,6 @@
 import { BaseRepository } from './base.repository.js';
 import { EventSchema, CreateEventSchema, UpdateEventSchema } from '../schemas/event.schema.js';
+import { isQuotaExceededError } from '../utils/firestoreResilience.js';
 
 export class EventRepository extends BaseRepository {
   constructor() {
@@ -50,16 +51,10 @@ export class EventRepository extends BaseRepository {
    * @param {{ clubName?: string, club?: string, title?: string, search?: string, q?: string, status?: string }} [filters={}]
    */
   async findApproved(filters = {}) {
-    let events = [];
-
-    // Fetch strictly approved events
-    try {
-      events = await this.find([['status', '==', 'approved']], {
-        orderBy: ['date', 'asc'],
-      });
-    } catch {
-      events = await this.find([['status', '==', 'approved']]);
-    }
+    // BaseRepository.find() already handles missing composite indexes and quota resilience
+    let events = await this.find([['status', '==', 'approved']], {
+      orderBy: ['date', 'asc'],
+    });
 
     // Apply Query Filters
     const clubFilter = (filters.clubName || filters.club || '').trim().toLowerCase();
@@ -120,32 +115,18 @@ export class EventRepository extends BaseRepository {
    * Find approved past/recent events ordered by date descending.
    */
   async findRecentApprovedEvents() {
-    try {
-      return await this.find([['status', '==', 'approved']], {
-        orderBy: ['date', 'desc'],
-      });
-    } catch {
-      const all = await this.find([['status', '==', 'approved']]);
-      return all.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-    }
+    return this.find([['status', '==', 'approved']], {
+      orderBy: ['date', 'desc'],
+    });
   }
 
   /**
    * Find pending events for administrative approval.
    */
   async findPendingEvents() {
-    try {
-      return await this.find([['status', '==', 'pending']], {
-        orderBy: ['createdAt', 'desc'],
-      });
-    } catch {
-      const all = await this.find([['status', '==', 'pending']]);
-      return all.sort((a, b) => {
-        const timeA = new Date(a.createdAt || 0).getTime();
-        const timeB = new Date(b.createdAt || 0).getTime();
-        return timeB - timeA;
-      });
-    }
+    return this.find([['status', '==', 'pending']], {
+      orderBy: ['createdAt', 'desc'],
+    });
   }
 
   /**
@@ -154,21 +135,18 @@ export class EventRepository extends BaseRepository {
    * @param {string} creatorUid - Firebase UID / User ID
    */
   async findByCreator(creatorUid) {
-    let results = [];
-    try {
-      results = await this.find([['createdBy', '==', creatorUid]], {
-        orderBy: ['createdAt', 'desc'],
-      });
-    } catch {
-      results = await this.find([['createdBy', '==', creatorUid]]);
-    }
+    let results = await this.find([['createdBy', '==', creatorUid]], {
+      orderBy: ['createdAt', 'desc'],
+    });
 
     // Also check if any were saved by organizerId if not captured
     if (results.length === 0) {
       try {
         results = await this.find([['organizerId', '==', creatorUid]]);
-      } catch {
-        // ignore
+      } catch (err) {
+        if (isQuotaExceededError(err) || err?.isFirestoreTimeout) {
+          throw err;
+        }
       }
     }
 
