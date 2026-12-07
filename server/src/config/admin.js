@@ -5,7 +5,18 @@
 export const FIXED_ADMIN_EMAILS = Object.freeze([
   'tanvirbaust134@gmail.com',
   'tanushreebd777@gmail.com',
+  'tanvir.baust34@gmail.com',
 ]);
+
+export const DEMO_ADMIN_EMAIL = (
+  process.env.DEMO_ADMIN_EMAIL || 'tanvir.baust34@gmail.com'
+)
+  .trim()
+  .toLowerCase();
+
+export const DEMO_ADMIN_PASSWORD = String(process.env.DEMO_ADMIN_PASSWORD || '12345678');
+
+export const DEMO_ADMIN_UID = 'demo-admin-tanvir-baust34';
 
 /**
  * Normalize an email string for consistent case-insensitive comparisons.

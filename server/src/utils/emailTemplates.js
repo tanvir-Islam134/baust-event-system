@@ -233,3 +233,55 @@ export const buildPaymentApprovalEmail = ({
 
   return { subject, html };
 };
+
+/**
+ * 6-digit Gmail OTP verification email for Password Reset.
+ */
+export const buildPasswordResetOtpEmail = ({
+  email,
+  name,
+  otp,
+  expiresMinutes = 10,
+}) => {
+  const safeName = name ? escapeHtml(name) : 'BAUST Member';
+  const safeEmail = escapeHtml(email || '');
+  const safeOtp = escapeHtml(otp || '');
+  const subject = 'Password Reset OTP — BAUST Event Management Portal';
+
+  const bodyHtml = `
+    <p style="margin:0 0 14px;font-size:15px;">
+      Hello <strong>${safeName}</strong>,
+    </p>
+    <p style="margin:0 0 18px;font-size:14px;color:#475569;">
+      We received a request to reset the password for your BAUST Event Portal account${safeEmail ? ` (<strong>${safeEmail}</strong>)` : ''}.
+      Enter the 6-digit verification code below to continue:
+    </p>
+
+    <div style="text-align:center;background-color:#14213D;border-radius:12px;padding:24px 16px;margin-bottom:18px;">
+      <div style="font-size:11px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;color:#FCA311;margin-bottom:8px;">
+        One-Time Verification Code
+      </div>
+      <div style="font-size:32px;font-family:monospace;font-weight:800;letter-spacing:8px;color:#ffffff;margin:4px 0;">
+        ${safeOtp}
+      </div>
+      <div style="font-size:12px;color:#cbd5e1;margin-top:8px;">
+        Valid for ${Number(expiresMinutes) || 10} minutes • Single use only
+      </div>
+    </div>
+
+    <p style="margin:0;font-size:13px;color:#475569;">
+      Never share this code with anyone. If you did not request a password reset, you can safely ignore this email or continue signing in with Google.
+    </p>
+  `;
+
+  const html = wrapEmailLayout({
+    preheader: `Your BAUST Event Portal verification code is ${otp}. Valid for ${expiresMinutes} minutes.`,
+    badgeText: 'Password Reset Verification',
+    badgeBg: '#FEF3C7',
+    badgeColor: '#92400E',
+    heading: 'Reset Your Portal Password',
+    bodyHtml,
+  });
+
+  return { subject, html };
+};

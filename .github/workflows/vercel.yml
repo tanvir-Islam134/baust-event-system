@@ -37,10 +37,17 @@ jobs:
           node --check server/src/config/firebase.js
           node --check server/src/config/admin.js
           node --check server/src/utils/firestoreResilience.js
+          node --check server/src/utils/passwordAuth.js
+          node --check server/src/utils/emailTemplates.js
           node --check server/src/repositories/base.repository.js
           node --check server/src/repositories/user.repository.js
+          node --check server/src/repositories/authCredential.repository.js
           node --check server/src/repositories/event.repository.js
           node --check server/src/repositories/notification.repository.js
+          node --check server/src/schemas/auth.schema.js
+          node --check server/src/controllers/auth.controller.js
+          node --check server/src/routes/v1/auth.route.js
+          node --check server/src/services/email.service.js
           node --check server/src/services/auth.service.js
           node --check server/src/services/notification.service.js
           node --check server/src/middlewares/auth.middleware.js

@@ -1,15 +1,141 @@
+import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { auth as firebaseAuth } from '../config/firebase.js';
 import { userRepository } from '../repositories/user.repository.js';
+import {
+  authCredentialRepository,
+  passwordResetOtpRepository,
+} from '../repositories/authCredential.repository.js';
 import { formatUserResponse } from './user.service.js';
+import { isSmtpConfigured, sendPasswordResetOtpEmail } from './email.service.js';
 import { AppError } from '../middlewares/errorHandler.js';
 import { isQuotaOrTimeoutError } from '../utils/firestoreResilience.js';
 import {
+  sha256Hex,
+  constantTimeEqualText,
+  hashPassword,
+  verifyPassword,
+  generateSixDigitOtp,
+} from '../utils/passwordAuth.js';
+import {
   FIXED_ADMIN_EMAILS,
+  DEMO_ADMIN_EMAIL,
+  DEMO_ADMIN_PASSWORD,
+  DEMO_ADMIN_UID,
   normalizeEmail,
   isAuthorizedAdminEmail,
   enforceAdminRoleEligibility,
 } from '../config/admin.js';
+
+const OTP_EXPIRES_MINUTES = 10;
+const OTP_EXPIRES_MS = OTP_EXPIRES_MINUTES * 60 * 1000;
+const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+const RESET_TOKEN_EXPIRES_MS = 15 * 60 * 1000;
+
+const toEpochMs = (val) => {
+  if (!val) return 0;
+  if (typeof val === 'number') return val;
+  if (val instanceof Date) return val.getTime();
+  if (typeof val.toMillis === 'function') return val.toMillis();
+  if (typeof val.toDate === 'function') return val.toDate().getTime();
+  if (typeof val._seconds === 'number') return val._seconds * 1000;
+  const parsed = new Date(val).getTime();
+  return Number.isNaN(parsed) ? 0 : parsed;
+};
+
+const assertAdminPortalEligibility = (email, targetRole) => {
+  const requestedRole = targetRole ? String(targetRole).trim().toLowerCase() : null;
+  if (requestedRole === 'admin' && !isAuthorizedAdminEmail(email)) {
+    throw new AppError(
+      'You are not eligible for admin. Please sign in or sign up as a Participant.',
+      403,
+      {
+        code: 'NOT_ELIGIBLE_FOR_ADMIN',
+        attemptedEmail: email,
+      }
+    );
+  }
+};
+
+const buildDefaultUserPayload = ({
+  email,
+  name = null,
+  role = 'participant',
+  photoURL = null,
+  department = null,
+  studentId = null,
+  mobileNumber = null,
+  batch = null,
+  section = null,
+  level = null,
+  term = null,
+  clubAffiliation = null,
+  organizerRequestStatus = 'none',
+  organizerStatus = 'none',
+}) => ({
+  name: name?.trim() || (email ? email.split('@')[0] : 'BAUST User'),
+  email,
+  role,
+  photoURL,
+  department,
+  studentId,
+  mobileNumber,
+  batch,
+  section,
+  level,
+  term,
+  clubAffiliation,
+  organizerRequestStatus,
+  organizerStatus,
+  organizerRejectionReason: null,
+});
+
+const syncUserRoleAndPhoto = async (user, targetUid, { isAdminEmail, picture = null }) => {
+  const updates = {};
+  if (isAdminEmail && user.role !== 'admin') {
+    updates.role = 'admin';
+    user.role = 'admin';
+  }
+  if (!isAdminEmail && user.role === 'admin') {
+    updates.role = 'participant';
+    user.role = 'participant';
+    if (!user.clubAffiliation && (user.organizerRequestStatus === 'approved' || user.organizerStatus === 'approved')) {
+      updates.organizerRequestStatus = 'none';
+      updates.organizerStatus = 'none';
+      user.organizerRequestStatus = 'none';
+      user.organizerStatus = 'none';
+    }
+  }
+  if (!user.photoURL && picture) {
+    updates.photoURL = picture;
+    user.photoURL = picture;
+  }
+  if (Object.keys(updates).length > 0) {
+    return userRepository.update(targetUid, updates);
+  }
+  return user;
+};
+
+const ensureDemoAdminAccount = async () => {
+  const existing =
+    (await userRepository.findByEmail(DEMO_ADMIN_EMAIL)) ||
+    (await userRepository.findById(DEMO_ADMIN_UID));
+  if (existing) {
+    const synced = await syncUserRoleAndPhoto(existing, existing.id, { isAdminEmail: true });
+    return synced;
+  }
+  return userRepository.upsertUser(
+    DEMO_ADMIN_UID,
+    buildDefaultUserPayload({
+      email: DEMO_ADMIN_EMAIL,
+      name: 'BAUST Demo Admin',
+      role: 'admin',
+      organizerRequestStatus: 'approved',
+      organizerStatus: 'approved',
+    })
+  );
+};
 
 export { FIXED_ADMIN_EMAILS, isAuthorizedAdminEmail };
 
@@ -91,6 +217,10 @@ const resolveUserProfileOrFallback = async (uid, fallbackUser = null) => {
     };
   }
 
+  if (!user && uid === DEMO_ADMIN_UID && normalizeEmail(fallbackUser?.email) === DEMO_ADMIN_EMAIL) {
+    user = await ensureDemoAdminAccount();
+  }
+
   if (!user) {
     throw new AppError('User profile not found in database', 404);
   }
@@ -156,71 +286,31 @@ export const verifyFirebaseTokenAndLogin = async (firebaseToken, options = {}) =
   const isAdminEmail = isAuthorizedAdminEmail(normalizedEmail);
 
   // If client is attempting to log in through the Admin portal:
-  const requestedRole = options.targetRole ? String(options.targetRole).trim().toLowerCase() : null;
-  if (requestedRole === 'admin' && !isAdminEmail) {
-    throw new AppError(
-      'You are not eligible for admin. Please sign in or sign up as a Participant.',
-      403,
-      {
-        code: 'NOT_ELIGIBLE_FOR_ADMIN',
-        attemptedEmail: normalizedEmail,
-      }
-    );
-  }
+  assertAdminPortalEligibility(normalizedEmail, options.targetRole);
 
-  // Check if user already exists in Firestore (degrade gracefully to verified token profile on quota exhaustion)
+  // Check if user already exists in Firestore by UID or linked email
   let user = null;
+  let targetUid = uid;
   try {
-    user = await userRepository.findById(uid);
+    user = (await userRepository.findById(uid)) || (await userRepository.findByEmail(normalizedEmail));
+    targetUid = user?.id || uid;
 
     if (!user) {
-      // New user: Admin email gets 'admin', all other accounts strictly start as 'participant'
       const finalRole = isAdminEmail ? 'admin' : 'participant';
-      const finalName = tokenName || email.split('@')[0] || 'BAUST User';
-
-      user = await userRepository.upsertUser(uid, {
-        name: finalName,
-        email: normalizedEmail,
-        role: finalRole,
-        photoURL: tokenPicture || null,
-        department: null,
-        studentId: null,
-        mobileNumber: null,
-        batch: null,
-        section: null,
-        level: null,
-        term: null,
-        clubAffiliation: null,
-        organizerRequestStatus: 'none',
-        organizerStatus: 'none',
-        organizerRejectionReason: null,
-      });
+      user = await userRepository.upsertUser(
+        uid,
+        buildDefaultUserPayload({
+          email: normalizedEmail,
+          name: tokenName,
+          role: finalRole,
+          photoURL: tokenPicture || null,
+        })
+      );
     } else {
-      const updates = {};
-      // Ensure fixed admin email always has admin role in database
-      if (isAdminEmail && user.role !== 'admin') {
-        updates.role = 'admin';
-        user.role = 'admin';
-      }
-      // Demote any non-admin email that previously had admin role
-      if (!isAdminEmail && user.role === 'admin') {
-        updates.role = 'participant';
-        user.role = 'participant';
-        if (!user.clubAffiliation && (user.organizerRequestStatus === 'approved' || user.organizerStatus === 'approved')) {
-          updates.organizerRequestStatus = 'none';
-          updates.organizerStatus = 'none';
-          user.organizerRequestStatus = 'none';
-          user.organizerStatus = 'none';
-        }
-      }
-      // If user doesn't have a photoURL yet, populate with Google profile picture
-      if (!user.photoURL && tokenPicture) {
-        updates.photoURL = tokenPicture;
-        user.photoURL = tokenPicture;
-      }
-      if (Object.keys(updates).length > 0) {
-        user = await userRepository.update(uid, updates);
-      }
+      user = await syncUserRoleAndPhoto(user, targetUid, {
+        isAdminEmail,
+        picture: tokenPicture,
+      });
     }
   } catch (dbError) {
     if (!isQuotaOrTimeoutError(dbError)) {
@@ -229,7 +319,7 @@ export const verifyFirebaseTokenAndLogin = async (firebaseToken, options = {}) =
     console.warn(`[AuthService] Firestore quota exceeded during login for ${normalizedEmail}; using token-verified fallback profile.`);
     if (!user) {
       user = buildTokenVerifiedFallbackUser({
-        uid,
+        uid: targetUid,
         email: normalizedEmail,
         name: tokenName,
         picture: tokenPicture,
@@ -238,7 +328,7 @@ export const verifyFirebaseTokenAndLogin = async (firebaseToken, options = {}) =
     }
   }
 
-  return generateAuthResponse(user, uid);
+  return generateAuthResponse(user, targetUid);
 };
 
 /**
@@ -249,7 +339,11 @@ export const verifyFirebaseTokenAndLogin = async (firebaseToken, options = {}) =
  * @param {string|null} [targetClub] - Club affiliation for organizer role
  */
 export const switchUserRole = async (userId, targetRole, targetClub = null) => {
-  const user = await userRepository.findById(userId);
+  let user = await userRepository.findById(userId);
+  if (!user && userId === DEMO_ADMIN_UID) {
+    user = await ensureDemoAdminAccount();
+  }
+
   if (!user) {
     throw new AppError('User profile not found in database', 404);
   }
@@ -352,8 +446,8 @@ export const verifyFirebaseTokenAndRegister = async (firebaseToken, registration
   const organizerStatus = isAdminEmail ? 'approved' : (isOrganizerRequested ? 'pending' : 'none');
   const clubAffiliation = isOrganizerRequested && targetClub ? targetClub.trim() : null;
 
-  // Check if user already exists in Firestore
-  let user = await userRepository.findById(uid);
+  // Check if user already exists in Firestore (by UID or linked email)
+  let user = (await userRepository.findById(uid)) || (await userRepository.findByEmail(normalizedEmail));
 
   if (user) {
     throw new AppError('An account with this email already exists. Please log in.', 409);
@@ -401,4 +495,367 @@ export const getCurrentUserProfile = async (uid, fallbackUser = null) => {
 export const getCurrentUserProfileWithToken = async (uid, fallbackUser = null) => {
   const { user, effectiveRole } = await resolveUserProfileOrFallback(uid, fallbackUser);
   return generateAuthResponse(user, uid, effectiveRole);
+};
+
+/**
+ * Email + Password Sign In.
+ * Supports:
+ * - Demo Admin account (`DEMO_ADMIN_EMAIL` / `DEMO_ADMIN_PASSWORD`) with automatic admin provisioning & quota fallback
+ * - Regular Participant / Organizer accounts linked seamlessly by normalized email
+ */
+export const loginWithPassword = async ({ email, password, targetRole = null }) => {
+  const normalizedEmail = normalizeEmail(email);
+  if (!normalizedEmail || !password) {
+    throw new AppError('Email and password are required.', 400);
+  }
+
+  const isAdminEmail = isAuthorizedAdminEmail(normalizedEmail);
+  assertAdminPortalEligibility(normalizedEmail, targetRole);
+  const isDemoAdminEmail = normalizedEmail === DEMO_ADMIN_EMAIL;
+
+  let cred = null;
+  let user = null;
+  let dbQuotaDegraded = false;
+
+  try {
+    cred = await authCredentialRepository.findByEmail(normalizedEmail);
+    user = await userRepository.findByEmail(normalizedEmail);
+    if (!user && cred?.uid) {
+      user = await userRepository.findById(cred.uid);
+    }
+  } catch (err) {
+    if (!isQuotaOrTimeoutError(err)) {
+      throw err;
+    }
+    dbQuotaDegraded = true;
+    console.warn(`[AuthService] Firestore quota exceeded during password login for ${normalizedEmail}`);
+  }
+
+  const demoPasswordMatched = isDemoAdminEmail && constantTimeEqualText(password, DEMO_ADMIN_PASSWORD);
+  const storedPasswordMatched = cred?.passwordHash ? verifyPassword(password, cred.passwordHash) : false;
+
+  if (!storedPasswordMatched && !demoPasswordMatched) {
+    if (user && !cred?.passwordHash && !isDemoAdminEmail) {
+      throw new AppError(
+        'This account uses Google Sign-In and does not have a password yet. Sign in with Google or use Forgot Password to set one.',
+        401
+      );
+    }
+    throw new AppError('Invalid email or password.', 401);
+  }
+
+  if (dbQuotaDegraded) {
+    const fallbackUid = user?.id || cred?.uid || (isDemoAdminEmail ? DEMO_ADMIN_UID : null);
+    if (!fallbackUid) {
+      throw new AppError('Service temporarily unavailable due to database quota. Please try again shortly.', 503);
+    }
+    const fallbackUser =
+      user ||
+      buildTokenVerifiedFallbackUser({
+        uid: fallbackUid,
+        email: normalizedEmail,
+        name: isDemoAdminEmail ? 'BAUST Demo Admin' : undefined,
+        isAdminEmail,
+      });
+    return generateAuthResponse(fallbackUser, fallbackUid);
+  }
+
+  if (!user && isDemoAdminEmail) {
+    user = await ensureDemoAdminAccount();
+  }
+
+  if (!user) {
+    throw new AppError('Invalid email or password.', 401);
+  }
+
+  const targetUid = user.id || cred?.uid || DEMO_ADMIN_UID;
+  user = await syncUserRoleAndPhoto(user, targetUid, { isAdminEmail });
+
+  if (isDemoAdminEmail && !cred?.passwordHash) {
+    try {
+      await authCredentialRepository.savePasswordHash(
+        normalizedEmail,
+        targetUid,
+        hashPassword(DEMO_ADMIN_PASSWORD)
+      );
+    } catch (seedErr) {
+      console.warn(`[AuthService] Non-fatal error seeding demo admin credential: ${seedErr.message}`);
+    }
+  }
+
+  return generateAuthResponse(user, targetUid);
+};
+
+/**
+ * Email + Password Sign Up.
+ * Always creates regular users as 'participant' (or 'admin' if on FIXED_ADMIN_EMAILS).
+ */
+export const registerWithPassword = async ({ name, email, password }) => {
+  const normalizedEmail = normalizeEmail(email);
+  if (!normalizedEmail || !password || !name?.trim()) {
+    throw new AppError('Full name, email, and password are required.', 400);
+  }
+
+  const [existingUser, existingCred] = await Promise.all([
+    userRepository.findByEmail(normalizedEmail),
+    authCredentialRepository.findByEmail(normalizedEmail),
+  ]);
+
+  if (existingUser || existingCred) {
+    throw new AppError(
+      'An account with this email already exists. Please sign in or use Forgot Password to set a password.',
+      409
+    );
+  }
+
+  const uid = `pwd_${crypto.randomUUID()}`;
+  const isAdminEmail = isAuthorizedAdminEmail(normalizedEmail);
+  const finalRole = isAdminEmail ? 'admin' : 'participant';
+
+  const user = await userRepository.upsertUser(
+    uid,
+    buildDefaultUserPayload({
+      email: normalizedEmail,
+      name: name.trim(),
+      role: finalRole,
+      organizerRequestStatus: isAdminEmail ? 'approved' : 'none',
+      organizerStatus: isAdminEmail ? 'approved' : 'none',
+    })
+  );
+
+  await authCredentialRepository.savePasswordHash(normalizedEmail, uid, hashPassword(password));
+  return generateAuthResponse(user, uid);
+};
+
+const validateOtpRecord = async (normalizedEmail, otpRecord, otpCode) => {
+  if (!otpRecord || otpRecord.used || !otpRecord.otpHash) {
+    throw new AppError('Invalid or expired OTP code. Please request a new verification code.', 400);
+  }
+
+  const now = Date.now();
+  if (now > toEpochMs(otpRecord.expiresAt)) {
+    await passwordResetOtpRepository.updateOtp(normalizedEmail, { used: true });
+    throw new AppError('This OTP code has expired. Please request a new verification code.', 400);
+  }
+
+  const attempts = Number(otpRecord.attempts || 0);
+  if (attempts >= OTP_MAX_ATTEMPTS) {
+    throw new AppError('Too many incorrect OTP attempts. Please request a new verification code.', 429);
+  }
+
+  const cleanOtp = String(otpCode || '').trim();
+  const candidateHash = sha256Hex(`${normalizedEmail}:${cleanOtp}`);
+  if (!constantTimeEqualText(candidateHash, otpRecord.otpHash)) {
+    const nextAttempts = attempts + 1;
+    await passwordResetOtpRepository.updateOtp(normalizedEmail, { attempts: nextAttempts });
+    const remaining = Math.max(0, OTP_MAX_ATTEMPTS - nextAttempts);
+    throw new AppError(
+      remaining > 0
+        ? `Incorrect OTP code. ${remaining} attempt(s) remaining.`
+        : 'Too many incorrect OTP attempts. Please request a new verification code.',
+      remaining > 0 ? 400 : 429
+    );
+  }
+};
+
+/**
+ * Step 1 of Forgot Password: Generate 6-digit OTP and send via Gmail/SMTP.
+ * @param {string} email
+ * @param {{ sendOtpEmail?: Function }} [options]
+ */
+export const requestPasswordResetOtp = async (email, options = {}) => {
+  const normalizedEmail = normalizeEmail(email);
+  if (!normalizedEmail) {
+    throw new AppError('Please enter a valid email address.', 400);
+  }
+
+  const sendOtpEmail = options.sendOtpEmail || sendPasswordResetOtpEmail;
+  if (!options.sendOtpEmail && !isSmtpConfigured()) {
+    throw new AppError(
+      'Gmail OTP delivery is not configured on the server yet (missing SMTP credentials). Please use Sign In with Google or contact the administrator.',
+      503,
+      { code: 'SMTP_NOT_CONFIGURED' }
+    );
+  }
+
+  const [existingUser, existingCred, existingOtp] = await Promise.all([
+    userRepository.findByEmail(normalizedEmail),
+    authCredentialRepository.findByEmail(normalizedEmail),
+    passwordResetOtpRepository.findByEmail(normalizedEmail),
+  ]);
+
+  if (!existingUser && !existingCred && normalizedEmail !== DEMO_ADMIN_EMAIL) {
+    throw new AppError(
+      'No account found with this email address. Please create an account or Sign In with Google first.',
+      404
+    );
+  }
+
+  const now = Date.now();
+  if (existingOtp && !existingOtp.used && existingOtp.lastSentAt) {
+    const elapsedMs = now - toEpochMs(existingOtp.lastSentAt);
+    if (elapsedMs < OTP_RESEND_COOLDOWN_MS) {
+      const waitSeconds = Math.ceil((OTP_RESEND_COOLDOWN_MS - elapsedMs) / 1000);
+      throw new AppError(`Please wait ${waitSeconds}s before requesting another OTP code.`, 429, {
+        code: 'OTP_COOLDOWN',
+        retryAfterSeconds: waitSeconds,
+      });
+    }
+  }
+
+  const otp = generateSixDigitOtp();
+  const otpHash = sha256Hex(`${normalizedEmail}:${otp}`);
+
+  const mailResult = await sendOtpEmail({
+    to: normalizedEmail,
+    name: existingUser?.name || (normalizedEmail === DEMO_ADMIN_EMAIL ? 'BAUST Demo Admin' : null),
+    otp,
+    expiresMinutes: OTP_EXPIRES_MINUTES,
+  });
+
+  if (!mailResult?.sent) {
+    throw new AppError(
+      mailResult?.error || 'Could not deliver OTP email right now. Please try again shortly.',
+      503,
+      { code: 'OTP_EMAIL_FAILED', reason: mailResult?.reason || 'unknown' }
+    );
+  }
+
+  await passwordResetOtpRepository.saveOtp(normalizedEmail, {
+    otpHash,
+    expiresAt: new Date(now + OTP_EXPIRES_MS),
+    lastSentAt: new Date(now),
+    attempts: 0,
+    used: false,
+    verified: false,
+    resetTokenHash: null,
+    resetTokenExpiresAt: null,
+  });
+
+  return {
+    email: normalizedEmail,
+    expiresInMinutes: OTP_EXPIRES_MINUTES,
+    cooldownSeconds: Math.floor(OTP_RESEND_COOLDOWN_MS / 1000),
+  };
+};
+
+/**
+ * Step 2 of Forgot Password: Verify 6-digit OTP and issue single-use reset token.
+ */
+export const verifyPasswordResetOtp = async ({ email, otp }) => {
+  const normalizedEmail = normalizeEmail(email);
+  const otpRecord = await passwordResetOtpRepository.findByEmail(normalizedEmail);
+  await validateOtpRecord(normalizedEmail, otpRecord, otp);
+
+  const jwtSecret = process.env.JWT_SECRET;
+  if (!jwtSecret) {
+    throw new AppError('Server configuration error: JWT_SECRET missing', 500);
+  }
+
+  const resetToken = jwt.sign(
+    {
+      email: normalizedEmail,
+      purpose: 'password_reset',
+      jti: crypto.randomBytes(12).toString('hex'),
+    },
+    jwtSecret,
+    { expiresIn: '15m' }
+  );
+
+  await passwordResetOtpRepository.updateOtp(normalizedEmail, {
+    verified: true,
+    otpHash: null,
+    resetTokenHash: sha256Hex(resetToken),
+    resetTokenExpiresAt: new Date(Date.now() + RESET_TOKEN_EXPIRES_MS),
+  });
+
+  return {
+    email: normalizedEmail,
+    verified: true,
+    resetToken,
+    expiresInMinutes: 15,
+  };
+};
+
+/**
+ * Step 3 of Forgot Password: Verify reset token (or OTP) and store new hashed password.
+ */
+export const resetPasswordWithOtp = async ({ email, resetToken = null, otp = null, newPassword }) => {
+  const normalizedEmail = normalizeEmail(email);
+  if (!newPassword || newPassword.length < 6) {
+    throw new AppError('New password must be at least 6 characters.', 400);
+  }
+
+  const otpRecord = await passwordResetOtpRepository.findByEmail(normalizedEmail);
+  if (!otpRecord || otpRecord.used) {
+    throw new AppError('Password reset session is invalid or expired. Please request a new OTP.', 400);
+  }
+
+  if (resetToken) {
+    const jwtSecret = process.env.JWT_SECRET;
+    if (!jwtSecret) {
+      throw new AppError('Server configuration error: JWT_SECRET missing', 500);
+    }
+    let decoded;
+    try {
+      decoded = jwt.verify(resetToken, jwtSecret);
+    } catch {
+      throw new AppError('Reset verification token expired. Please verify a new OTP.', 400);
+    }
+    if (decoded?.purpose !== 'password_reset' || normalizeEmail(decoded?.email) !== normalizedEmail) {
+      throw new AppError('Invalid password reset verification token.', 400);
+    }
+    if (
+      !otpRecord.verified ||
+      !otpRecord.resetTokenHash ||
+      !constantTimeEqualText(sha256Hex(resetToken), otpRecord.resetTokenHash) ||
+      Date.now() > toEpochMs(otpRecord.resetTokenExpiresAt)
+    ) {
+      throw new AppError('Reset session expired or already used. Please request a new OTP.', 400);
+    }
+  } else if (otp) {
+    await validateOtpRecord(normalizedEmail, otpRecord, otp);
+  } else {
+    throw new AppError('Verification token or OTP code is required.', 400);
+  }
+
+  let existingUser = await userRepository.findByEmail(normalizedEmail);
+  const existingCred = await authCredentialRepository.findByEmail(normalizedEmail);
+
+  let targetUid = existingUser?.id || existingCred?.uid;
+  if (!existingUser) {
+    if (normalizedEmail === DEMO_ADMIN_EMAIL) {
+      existingUser = await ensureDemoAdminAccount();
+      targetUid = existingUser.id;
+    } else {
+      targetUid = targetUid || `pwd_${crypto.randomUUID()}`;
+      const isAdminEmail = isAuthorizedAdminEmail(normalizedEmail);
+      existingUser = await userRepository.upsertUser(
+        targetUid,
+        buildDefaultUserPayload({
+          email: normalizedEmail,
+          role: isAdminEmail ? 'admin' : 'participant',
+        })
+      );
+    }
+  }
+
+  await authCredentialRepository.savePasswordHash(
+    normalizedEmail,
+    targetUid,
+    hashPassword(newPassword)
+  );
+
+  await passwordResetOtpRepository.updateOtp(normalizedEmail, {
+    used: true,
+    verified: true,
+    otpHash: null,
+    resetTokenHash: null,
+    consumedAt: new Date(),
+  });
+
+  return {
+    email: normalizedEmail,
+    passwordReset: true,
+  };
 };

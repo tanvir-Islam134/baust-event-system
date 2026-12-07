@@ -229,6 +229,102 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  const extractAuthError = (err, fallback) =>
+    err.response?.data?.error?.message ||
+    err.response?.data?.message ||
+    err.message ||
+    fallback;
+
+  /**
+   * Email + Password Sign In (Participant / Organizer / Demo Admin).
+   */
+  const loginWithPassword = async ({ email, password, targetRole = null }) => {
+    try {
+      setError(null);
+      setLoading(true);
+
+      const payload = { email, password };
+      if (targetRole) payload.targetRole = targetRole;
+
+      const response = await api.post('/auth/password/login', payload);
+      const { token: customToken, user: userProfile } = response.data.data;
+
+      sessionStorage.setItem('token', customToken);
+      localStorage.removeItem('token');
+      setToken(customToken);
+      setUser(userProfile);
+
+      return { success: true, user: userProfile };
+    } catch (err) {
+      sessionStorage.removeItem('token');
+      localStorage.removeItem('token');
+      setToken(null);
+      setUser(null);
+      setError(extractAuthError(err, 'Email sign in failed'));
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /**
+   * Email + Password Account Registration (starts as Participant unless fixed Admin).
+   */
+  const registerWithPassword = async ({ name, email, password }) => {
+    try {
+      setError(null);
+      setLoading(true);
+
+      const response = await api.post('/auth/password/register', { name, email, password });
+      const { token: customToken, user: userProfile } = response.data.data;
+
+      sessionStorage.setItem('token', customToken);
+      localStorage.removeItem('token');
+      setToken(customToken);
+      setUser(userProfile);
+
+      return { success: true, user: userProfile };
+    } catch (err) {
+      sessionStorage.removeItem('token');
+      localStorage.removeItem('token');
+      setToken(null);
+      setUser(null);
+      setError(extractAuthError(err, 'Account registration failed'));
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /**
+   * Forgot Password Step 1: Send 6-digit OTP to user's Gmail/email.
+   */
+  const requestPasswordOtp = async (email) => {
+    const response = await api.post('/auth/password/forgot', { email });
+    return response.data;
+  };
+
+  /**
+   * Forgot Password Step 2: Verify 6-digit OTP code.
+   */
+  const verifyPasswordOtp = async ({ email, otp }) => {
+    const response = await api.post('/auth/password/verify-otp', { email, otp });
+    return response.data;
+  };
+
+  /**
+   * Forgot Password Step 3: Set new password using verified reset token or OTP.
+   */
+  const resetPasswordWithOtp = async ({ email, resetToken, otp, newPassword }) => {
+    const response = await api.post('/auth/password/reset', {
+      email,
+      resetToken,
+      otp,
+      newPassword,
+    });
+    return response.data;
+  };
+
   /**
    * Google Sign-up / Registration flow (New user creation):
    * 1. Trigger Firebase Web SDK Google Auth popup
@@ -408,6 +504,11 @@ export const AuthProvider = ({ children }) => {
     isAuthenticated: !!token && !!user,
     isPendingOrganizer,
     loginWithGoogle,
+    loginWithPassword,
+    registerWithPassword,
+    requestPasswordOtp,
+    verifyPasswordOtp,
+    resetPasswordWithOtp,
     registerWithGoogle,
     completeRegistration,
     switchRole,

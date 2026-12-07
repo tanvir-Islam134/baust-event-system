@@ -7,6 +7,8 @@
 
 const COLLECTION_TTL_MS = {
   users: 15_000,
+  auth_credentials: 5_000,
+  password_reset_otps: 0,
   notifications: 15_000,
   events: 20_000,
   venues: 60_000,
@@ -111,6 +113,7 @@ export const queryCacheKey = (collection, filters = [], options = {}) =>
   `query:${collection}:${JSON.stringify({ filters, options })}`;
 
 export const getCachedValue = (collection, key) => {
+  if (getTtlForCollection(collection) <= 0) return undefined;
   const entry = freshCache.get(key);
   if (!entry) return undefined;
   if (Date.now() > entry.expiresAt) {
@@ -131,8 +134,13 @@ export const getStaleValue = (key) => {
 };
 
 export const setCachedValue = (collection, key, value) => {
-  const now = Date.now();
   const ttl = getTtlForCollection(collection);
+  if (ttl <= 0) {
+    freshCache.delete(key);
+    staleCache.delete(key);
+    return;
+  }
+  const now = Date.now();
   const cloned = cloneValue(value);
 
   freshCache.delete(key);

@@ -27,6 +27,18 @@ export class UserRepository extends BaseRepository {
   }
 
   /**
+   * Look up a single user record by normalized email address.
+   * Links Google Sign-In and Email/Password sessions to the same account.
+   * @param {string} email
+   */
+  async findByEmail(email) {
+    const normalized = String(email || '').trim().toLowerCase();
+    if (!normalized) return null;
+    const matches = await this.find([['email', '==', normalized]], { limit: 1 });
+    return matches[0] || null;
+  }
+
+  /**
    * Update user organizer request status and optional club affiliation.
    * @param {string} firebaseUid
    * @param {'none' | 'pending' | 'approved' | 'rejected'} status

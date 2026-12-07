@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   buildRegistrationConfirmationEmail,
   buildPaymentApprovalEmail,
+  buildPasswordResetOtpEmail,
 } from '../utils/emailTemplates.js';
 
 const EmailAddressSchema = z.string().trim().email();
@@ -134,5 +135,22 @@ export const sendPaymentApprovalEmail = async (payload) => {
     subject,
     html,
     attachments,
+  });
+};
+
+/**
+ * Send 6-digit Gmail OTP for Password Reset.
+ */
+export const sendPasswordResetOtpEmail = async ({ to, name, otp, expiresMinutes = 10 }) => {
+  const { subject, html } = buildPasswordResetOtpEmail({
+    email: to,
+    name,
+    otp,
+    expiresMinutes,
+  });
+  return sendHtmlEmail({
+    to,
+    subject,
+    html,
   });
 };

@@ -7,7 +7,11 @@ import ClubOrganizersDirectory, {
   BAUST_ORGANIZER_DESIGNATIONS,
 } from '../components/ClubOrganizersDirectory.jsx';
 
-const ALLOWED_ADMIN_EMAILS = ['tanvirbaust134@gmail.com', 'tanushreebd777@gmail.com'];
+const ALLOWED_ADMIN_EMAILS = [
+  'tanvirbaust134@gmail.com',
+  'tanushreebd777@gmail.com',
+  'tanvir.baust34@gmail.com',
+];
 
 export default function UsersPage() {
   const { user: currentUser, refreshUser } = useAuth();
